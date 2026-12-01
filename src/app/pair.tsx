@@ -38,7 +38,7 @@ import { fonts, type, usePalette } from '../lib/theme';
  */
 export default function Pair() {
   const palette = usePalette();
-  const { add } = useSession();
+  const { add, ready } = useSession();
   const focused = useIsFocused();
   const params = useLocalSearchParams<Record<string, string>>();
   const [permission, requestPermission] = useCameraPermissions();
@@ -113,12 +113,13 @@ export default function Pair() {
   const deepLink = params.h ? parseRelayParams(params) : null;
   const deepKey = deepLink ? `${deepLink.hostId}:${deepLink.secret}` : '';
   useEffect(() => {
-    if (!deepKey || handled.current) return;
+    // On a cold start the saved computers load first, so adding one never overwrites them.
+    if (!ready || !deepKey || handled.current) return;
     handled.current = true;
     connect(parseRelayParams(params));
     // Pair once per link, however often the params object is rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deepKey]);
+  }, [deepKey, ready]);
 
   const onScan = useCallback(
     (result: BarcodeScanningResult) => {

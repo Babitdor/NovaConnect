@@ -1,0 +1,81 @@
+// `npm test`: the transcript model both hosts feed.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { diffLines, emptyTranscript, fromMessage, matchCommands, merge, toolSummary } from '../src/lib/items.ts';
+
+test('NovaCode changes merge by id, in creation order, and deletions remove', () => {
+  let t = merge(emptyTranscript(), [
+    { id: '2', kind: 'tool', label: 'ls', running: true, rev: 2 },
+    { id: '1', kind: 'assistant', text: 'Hi', rev: 1 },
+  ], { sortByRev: true });
+  assert.deepEqual(t.items.map((i) => i.id), ['1', '2']);
+  const same = merge(t, [{ id: '1', kind: 'assistant', text: 'Hi', rev: 1 }], { sortByRev: true });
+  assert.equal(same, t, 'nothing changed: the same object, so nothing re-renders');
+  t = merge(t, [{ id: '2', kind: 'tool', label: 'ls', running: false, ok: true, rev: 3 }, { id: '10', kind: 'assistant', text: 'Done', rev: 4 }], { sortByRev: true });
+  assert.deepEqual(t.items.map((i) => i.id), ['1', '2', '10'], '10 comes after 2, not before');
+  assert.equal((t.byId.get('2') as any).ok, true);
+  t = merge(t, [{ id: '1', kind: 'assistant', deleted: true }], { sortByRev: true });
+  assert.deepEqual(t.items.map((i) => i.id), ['2', '10']);
+});
+
+test("NovaDesk's detailed messages become items", () => {
+  assert.deepEqual(fromMessage({ id: 'a', role: 'thinking', text: 'hmm', active: true }, 'x'), { id: 'a', kind: 'thinking', text: 'hmm', active: true });
+  assert.deepEqual(fromMessage({ id: 'b', role: 'tool', label: 'Bash', input: 'ls', output: '', ok: null, finished: false }, 'x'), {
+    id: 'b', kind: 'tool', label: 'Bash', input: 'ls', output: '', ok: null, running: true, truncated: false,
+  });
+  assert.equal(fromMessage({ role: 'user', text: 'go', steered: true }, 'p3')?.id, 'p3');
+  assert.equal(fromMessage({ role: 'mystery' }, 'x'), null);
+});
+
+test('slash commands match by prefix first, and only while typing the command', () => {
+  const menu = [{ command: 'goal', description: '' }, { command: 'browser_use', description: '' }, { command: 'use', description: '' }];
+  assert.deepEqual(matchCommands(menu, '/us').map((c) => c.command), ['use', 'browser_use']);
+  assert.deepEqual(matchCommands(menu, '/browser-u').map((c) => c.command), ['browser_use']);
+  assert.deepEqual(matchCommands(menu, '/goal ship it'), []);
+  assert.deepEqual(matchCommands(menu, 'goal'), []);
+});
+
+test('diffs are coloured line by line and tools summarise their edit', () => {
+  assert.deepEqual(diffLines('@@ -1 +1 @@\n-a\n+b\n c').map((l) => l.tone), ['hunk', 'remove', 'add', 'plain']);
+  assert.equal(toolSummary({ id: '1', kind: 'tool', label: 'edit_file(a.py)', path: 'a.py', diff: '+x', added: 2, removed: 1 }), 'a.py · +2 −1');
+  assert.equal(toolSummary({ id: '1', kind: 'tool', label: 'ls(.)' }), 'ls(.)');
+});
+
+test('runs of tool calls fold into one row; single calls stay as they are', async () => {
+  const { rowsOf, toolRunSummary } = await import('../src/lib/items.ts');
+  const items: any[] = [
+    { id: '1', kind: 'user', text: 'go' },
+    { id: '2', kind: 'tool', label: 'ls', ok: true, duration: 0.5 },
+    { id: '3', kind: 'tool', label: 'grep', ok: false, duration: 1.2 },
+    { id: '4', kind: 'tool', label: 'pytest', running: true },
+    { id: '5', kind: 'assistant', text: 'ok' },
+    { id: '6', kind: 'tool', label: 'cat', ok: true },
+  ];
+  const rows = rowsOf(items);
+  assert.deepEqual(rows.map((r) => ('tools' in r ? r.tools.map((t) => t.id) : r.item.id)), ['1', ['2', '3', '4'], '5', '6']);
+  assert.equal(rows[1].index, 1);
+  const summary = toolRunSummary((rows[1] as any).tools);
+  assert.deepEqual(summary, { running: true, failed: 1, text: 'pytest', seconds: 1.7 });
+  assert.equal(toolRunSummary((rows[1] as any).tools.slice(0, 2)).text, '2 done · 1 failed');
+});
+
+test('elapsed time reads as m:ss, or h:mm:ss past an hour', async () => {
+  const { formatElapsed } = await import('../src/lib/useElapsed.ts');
+  assert.equal(formatElapsed(42_000), '0:42');
+  assert.equal(formatElapsed(63_000), '1:03');
+  assert.equal(formatElapsed(3_800_000), '1:03:20');
+});
+
+test("an older NovaCode's status line is not shown as a second reply", async () => {
+  const { fromMessage, isStatusLine } = await import('../src/lib/items.ts');
+  const working = '`NOVA · main · fix it`\n\n⚙️ **Working** · 1 tool · 0:12\n\n**Recent tools**\n⏳ `read_file(a.py)`\n✍️ Here is the answer';
+  const done = '✅ **Done** · 2 tools · 0:40\n\n> **🔧 Tools**\n> ✓ `ls(.)`';
+  const plain = '⚙️ **Working** · 0:00\n✍️ Hi';
+  for (const text of [working, done, plain, '⏹ **Stopped** · 0:03']) {
+    assert.equal(isStatusLine(text), true, text);
+    assert.equal(fromMessage({ role: 'notice', text }, 'p1'), null);
+  }
+  assert.ok(fromMessage({ role: 'notice', text: 'Session **Docs** connected.' }, 'p2'));
+  assert.ok(fromMessage({ role: 'assistant', text: '✅ **Done** is how I mark it' }, 'p3'), 'only notices are filtered');
+});

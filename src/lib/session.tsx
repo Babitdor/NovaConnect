@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Computer, Host } from './api';
@@ -24,6 +24,8 @@ type Session = {
   /** This phone's relay identity (null until loaded). */
   identity: Identity | null;
   setHost: (host: Host) => void;
+  /** Records which kind of computer a saved one is (learned when it first answers). */
+  setHostOf: (id: string, host: Host) => void;
   select: (id: string) => Promise<void>;
   add: (computer: Computer) => Promise<void>;
   /** Removes a saved computer; over the relay the phone also unpairs itself there. */
@@ -41,6 +43,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [computers, setComputers] = useState<Computer[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [identity, setIdentity] = useState<Identity | null>(null);
+  // The saved list as of now, for changes made from callbacks that outlive a render.
+  const latest = useRef<Computer[]>([]);
+  useEffect(() => {
+    latest.current = computers;
+  }, [computers]);
 
   const save = useCallback(async (list: Computer[]) => {
     await Promise.all(list.map((computer) => setItem(itemKey(computer.id), JSON.stringify(computer))));
@@ -61,6 +68,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           await save(loaded);
           await Promise.all([deleteItem(OLD_BASE), deleteItem(OLD_TOKEN)]);
         }
+        latest.current = loaded;
         setComputers(loaded);
         const current = await getItem(CURRENT_KEY);
         setCurrentId(loaded.some((c) => c.id === current) ? current : (loaded[0]?.id ?? null));
@@ -80,18 +88,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const add = useCallback(
     async (next: Computer) => {
       // Pairing the same computer again replaces its entry.
-      const list = [...computers.filter((c) => c.id !== next.id), next];
+      const list = [...latest.current.filter((c) => c.id !== next.id), next];
+      latest.current = list;
       await save(list);
       setComputers(list);
       await select(next.id);
     },
-    [computers, save, select],
+    [save, select],
   );
 
   const forget = useCallback(
     async (id: string) => {
-      const gone = computers.find((c) => c.id === id);
-      const list = computers.filter((c) => c.id !== id);
+      const gone = latest.current.find((c) => c.id === id);
+      const list = latest.current.filter((c) => c.id !== id);
+      latest.current = list;
       await save(list);
       await deleteItem(itemKey(id));
       setComputers(list);
@@ -103,22 +113,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       if (gone?.kind === 'relay') await dropConnection(gone, await getIdentity(), true);
     },
-    [computers, currentId, save],
+    [currentId, save],
+  );
+
+  const setHostOf = useCallback(
+    (id: string, host: Host) => {
+      setComputers((list) => {
+        if (!list.some((c) => c.id === id && c.host !== host)) return list;
+        const next = list.map((c) => (c.id === id ? { ...c, host } : c));
+        save(next).catch(() => {});
+        return next;
+      });
+    },
+    [save],
   );
 
   const setHost = useCallback(
     (host: Host) => {
-      if (!computer || computer.host === host) return;
-      const list = computers.map((c) => (c.id === computer.id ? { ...c, host } : c));
-      setComputers(list);
-      save(list).catch(() => {});
+      if (computer) setHostOf(computer.id, host);
     },
-    [computer, computers, save],
+    [computer, setHostOf],
   );
 
   const value = useMemo(
-    () => ({ ready, computers, computer, host: computer?.host ?? null, identity, setHost, select, add, forget }),
-    [ready, computers, computer, identity, setHost, select, add, forget],
+    () => ({ ready, computers, computer, host: computer?.host ?? null, identity, setHost, setHostOf, select, add, forget }),
+    [ready, computers, computer, identity, setHost, setHostOf, select, add, forget],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

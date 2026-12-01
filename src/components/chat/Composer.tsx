@@ -1,0 +1,325 @@
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from 'expo-audio';
+import { File } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { Command } from '../../lib/api';
+import { matchCommands } from '../../lib/items';
+import { fonts, type, usePalette } from '../../lib/theme';
+
+export type Attachment = { uri: string; base64: string };
+export type SendMode = 'send' | 'steer' | 'queue';
+
+const SIDE = 1280;
+
+/** A picked photo, shrunk to at most 1280 px and re-encoded as JPEG for the trip. */
+async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Attachment> {
+  const scale = Math.min(1, SIDE / Math.max(asset.width || SIDE, asset.height || SIDE));
+  const context = ImageManipulator.manipulate(asset.uri);
+  if (scale < 1) context.resize({ width: Math.round((asset.width || SIDE) * scale) });
+  const image = await context.renderAsync();
+  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.72, base64: true });
+  return { uri: saved.uri, base64: saved.base64 ?? '' };
+}
+
+type Props = {
+  /** NovaCode offers slash commands, photos and voice; NovaDesk steers or queues. */
+  host: 'code' | 'desk';
+  running: boolean;
+  /** How long the running turn has taken, e.g. "1:23". */
+  elapsed?: string;
+  /** The keyboard is up: the conversation already lifts the composer above it. */
+  keyboardOpen?: boolean;
+  commands: Command[];
+  busy: boolean;
+  onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode }) => Promise<boolean>;
+  onStop: () => void;
+  shortcuts?: string[];
+};
+
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onStop, shortcuts = [] }: Props) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const [draft, setDraft] = useState('');
+  const [images, setImages] = useState<Attachment[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [deskMode, setDeskMode] = useState<'steer' | 'queue'>('steer');
+  const [note, setNote] = useState('');
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recording = useAudioRecorderState(recorder);
+  const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
+  const code = host === 'code';
+  const canSend = !busy && (draft.trim().length > 0 || images.length > 0);
+  const mode: SendMode = running ? (code ? 'steer' : deskMode) : 'send';
+
+  const submit = async (text = draft) => {
+    if (busy || (!text.trim() && !images.length)) return;
+    setNote('');
+    const ok = await onSend(text.trim(), { images, mode });
+    if (ok) {
+      setDraft('');
+      setImages([]);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+  };
+
+  const pick = async (camera: boolean) => {
+    setMenu(false);
+    setNote('');
+    try {
+      const permission = camera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setNote(camera ? 'NovaConnect needs the camera to take a photo.' : 'NovaConnect needs your photos to attach one.');
+        return;
+      }
+      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.9, allowsMultipleSelection: !camera, selectionLimit: 4 };
+      const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      if (result.canceled) return;
+      const ready = await Promise.all(result.assets.slice(0, 4 - images.length).map(prepare));
+      setImages((list) => [...list, ...ready].slice(0, 4));
+    } catch {
+      setNote('That photo could not be attached.');
+    }
+  };
+
+  const toggleRecording = async () => {
+    setNote('');
+    if (recording.isRecording) {
+      await recorder.stop();
+      const uri = recorder.uri;
+      if (!uri) return;
+      try {
+        const base64 = await new File(uri).base64();
+        await onSend(draft.trim(), { images: [], audio: base64, mode });
+        setDraft('');
+      } catch {
+        setNote('The voice note could not be read.');
+      }
+      return;
+    }
+    const permission = await requestRecordingPermissionsAsync();
+    if (!permission.granted) {
+      setNote('NovaConnect needs the microphone to record a voice note.');
+      return;
+    }
+    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  };
+
+  const cancelRecording = async () => {
+    await recorder.stop();
+  };
+
+  const seconds = Math.floor((recording.durationMillis ?? 0) / 1000);
+  const sendLabel = busy ? '…' : mode === 'steer' ? 'Steer' : mode === 'queue' ? 'Queue' : 'Send';
+
+  return (
+    <View style={[styles.wrap, { borderColor: palette.line, paddingBottom: keyboardOpen ? 8 : insets.bottom + 8, backgroundColor: palette.ground }]}>
+      {suggestions.length ? (
+        <View style={[styles.suggestions, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+          {suggestions.map((command) => (
+            <Pressable
+              key={command.command}
+              accessibilityRole="button"
+              accessibilityLabel={`/${command.command}: ${command.description}`}
+              onPress={() => setDraft(`/${command.command} `)}
+              style={styles.suggestion}
+            >
+              <Text style={[type.small, { color: palette.accent, fontFamily: fonts.monoBold }]}>/{command.command}</Text>
+              <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.muted }]}>
+                {command.description}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {!draft && !running && shortcuts.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          {shortcuts.map((shortcut) => (
+            <Pressable
+              key={shortcut}
+              accessibilityRole="button"
+              onPress={() => setDraft(`${shortcut} `)}
+              style={[styles.chip, { borderColor: palette.line }]}
+            >
+              <Text style={[type.chip, { color: palette.accent }]}>{shortcut}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {running ? (
+        <View style={styles.runRow}>
+          {elapsed ? (
+            <Text accessibilityLabel={`Working for ${elapsed}`} style={[type.chip, styles.clock, { color: palette.live, borderColor: palette.line }]}>
+              {elapsed}
+            </Text>
+          ) : null}
+          {code ? (
+            <Text style={[type.meta, styles.grow, { color: palette.muted }]}>Working · messages steer Nova</Text>
+          ) : (
+            <View style={styles.segment} accessibilityRole="radiogroup">
+              {(['steer', 'queue'] as const).map((value) => {
+                const on = deskMode === value;
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => setDeskMode(value)}
+                    style={[styles.segmentButton, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
+                  >
+                    <Text style={[type.chip, { color: on ? palette.ground : palette.ink }]}>{value.toUpperCase()}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop Nova"
+            onPress={onStop}
+            style={[styles.stop, { borderColor: palette.proof }]}
+          >
+            <Text style={[type.chip, { color: palette.proof }]}>■ STOP</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {images.length ? (
+        <View style={styles.attachments}>
+          {images.map((image, index) => (
+            <Pressable
+              key={image.uri}
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+              onPress={() => setImages((list) => list.filter((_, i) => i !== index))}
+              style={[styles.attachment, { borderColor: palette.line }]}
+            >
+              <Image source={{ uri: image.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <Text style={[styles.remove, { backgroundColor: palette.ground, color: palette.accent }]}>✕</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {menu ? (
+        <View style={[styles.menu, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+          {Platform.OS !== 'web' ? <MenuButton label="Take a photo" onPress={() => pick(true)} /> : null}
+          <MenuButton label="Choose photos" onPress={() => pick(false)} />
+        </View>
+      ) : null}
+
+      {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
+
+      {recording.isRecording ? (
+        <View style={[styles.recording, { borderColor: palette.proof }]}>
+          <View style={[styles.dot, { backgroundColor: palette.proof }]} />
+          <Text style={[type.small, styles.grow, { color: palette.ink }]}>{`Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Discard voice note" onPress={cancelRecording} style={styles.small}>
+            <Text style={[type.chip, { color: palette.muted }]}>DISCARD</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send voice note" onPress={toggleRecording} style={[styles.small, { backgroundColor: palette.accent }]}>
+            <Text style={[type.chip, { color: palette.ground }]}>SEND</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.row}>
+          {code ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Attach a photo"
+              accessibilityState={{ expanded: menu }}
+              onPress={() => setMenu((value) => !value)}
+              style={[styles.icon, { borderColor: palette.line }]}
+            >
+              <Text style={[styles.iconText, { color: palette.accent }]}>+</Text>
+            </Pressable>
+          ) : null}
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={running ? (code ? 'Steer Nova…' : mode === 'queue' ? 'Queue a message…' : 'Steer the running turn…') : code ? 'Message Nova, or / for commands' : 'Message this task…'}
+            placeholderTextColor={palette.muted}
+            multiline
+            accessibilityLabel="Message"
+            style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
+          />
+          {code && !canSend ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} style={[styles.icon, { borderColor: palette.line }]}>
+              <Text style={[styles.iconText, { color: palette.accent }]}>◉</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={sendLabel}
+              accessibilityState={{ disabled: !canSend, busy }}
+              disabled={!canSend}
+              onPress={() => submit()}
+              style={({ pressed }) => [
+                styles.send,
+                canSend || busy ? { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 } : { borderWidth: 1, borderColor: palette.line },
+              ]}
+            >
+              <Text style={[styles.sendText, { color: canSend || busy ? palette.ground : palette.muted }]}>{sendLabel}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function MenuButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const palette = usePalette();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.menuButton}>
+      <Text style={[type.small, { color: palette.ink }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { borderTopWidth: 2, paddingHorizontal: 12, paddingTop: 8, gap: 8 },
+  grow: { flex: 1 },
+  row: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
+  suggestions: { borderWidth: 1 },
+  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },
+  chips: { gap: 8 },
+  chip: { borderWidth: 1, minHeight: 32, paddingHorizontal: 10, justifyContent: 'center' },
+  runRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  clock: { borderWidth: 1, minHeight: 36, paddingHorizontal: 8, textAlignVertical: 'center', lineHeight: 34 },
+  segment: { flexDirection: 'row', gap: 6, flex: 1 },
+  segmentButton: { borderWidth: 1, minHeight: 36, paddingHorizontal: 12, justifyContent: 'center' },
+  stop: { borderWidth: 1, minHeight: 36, minWidth: 64, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  attachments: { flexDirection: 'row', gap: 8 },
+  attachment: { width: 56, height: 56, borderWidth: 1, overflow: 'hidden' },
+  remove: { position: 'absolute', top: 0, right: 0, width: 18, height: 18, textAlign: 'center', fontSize: 11, lineHeight: 18 },
+  menu: { borderWidth: 1 },
+  menuButton: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  note: { paddingHorizontal: 2 },
+  recording: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 48, paddingHorizontal: 12 },
+  dot: { width: 10, height: 10 },
+  small: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
+  icon: { width: 44, height: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  iconText: { fontFamily: fonts.monoBold, fontSize: 20, lineHeight: 24 },
+  input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
+  send: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' },
+  sendText: { fontFamily: fonts.monoBold, fontSize: 14 },
+});

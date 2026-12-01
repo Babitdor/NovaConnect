@@ -36,7 +36,18 @@ export type Task = {
   agent?: string;
   model?: string;
   items?: number;
+  pinned?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+  /** NovaCode's main session (the others are /session new tabs). */
+  main?: boolean;
+  rev?: number;
+  /** NovaDesk: the folder the task works in. */
+  workspace?: string | null;
 };
+
+/** A folder NovaDesk has opened, offered to the phone for new work. */
+export type Project = { root: string; name: string };
 
 export type Message = {
   role: 'user' | 'assistant' | 'notice' | 'tool' | string;
@@ -48,7 +59,14 @@ export type Message = {
   ok?: boolean;
 };
 
-export type Listing = { tasks: Task[]; activeId?: string | null; liveTaskId?: string | null };
+export type Listing = {
+  tasks: Task[];
+  activeId?: string | null;
+  liveTaskId?: string | null;
+  /** NovaDesk: the open folder and the recent ones. */
+  workspace?: string | null;
+  projects?: Project[];
+};
 export type Transcript = {
   taskId: string;
   title?: string;
@@ -142,3 +160,125 @@ export const interruptTask = (p: Computer, taskId: string) =>
 
 export const respondApproval = (p: Computer, taskId: string, id: string, approve: boolean) =>
   callTool<unknown>(p, 'respond_approval', { taskId, id, approve });
+
+// -- NovaConnect v2: typed transcripts, images, uploads, commands ----------------------------
+
+export type Capabilities = { host: Host; typed: boolean; push: boolean };
+const capabilities = new Map<string, Promise<Capabilities>>();
+
+/** What a computer can do: NovaCode with typed transcripts and push, or NovaDesk. */
+export function capabilitiesOf(computer: Computer): Promise<Capabilities> {
+  let known = capabilities.get(computer.id);
+  if (!known) {
+    known = rpc(computer, 'initialize', {}).then((result) => ({
+      host: hostOf(result?.serverInfo?.name),
+      typed: (result?.capabilities?.novaconnect ?? 0) >= 2,
+      push: !!result?.capabilities?.push,
+    }));
+    known.catch(() => capabilities.delete(computer.id));
+    capabilities.set(computer.id, known);
+  }
+  return known;
+}
+
+export type TaskPage = {
+  title?: string;
+  state?: string;
+  approvals: Approval[];
+};
+
+/** NovaCode: everything that changed after `since`, following `more` to the end. */
+export async function readChanges(p: Computer, taskId: string, since: number) {
+  let rev = since;
+  const items: any[] = [];
+  let page: any;
+  do {
+    page = await callTool<any>(p, 'read_task', { taskId, since: rev });
+    items.push(...(page.items ?? []));
+    rev = page.rev ?? rev;
+  } while (page.more);
+  return {
+    items,
+    rev,
+    title: page.title as string | undefined,
+    state: page.state as string | undefined,
+    approvals: (page.approvals ?? []) as Approval[],
+    startedAt: typeof page.startedAt === 'number' ? page.startedAt * 1000 : null,
+  };
+}
+
+/** NovaDesk: the detailed transcript from `offset` to the end. */
+export async function readDetailed(p: Computer, taskId: string, offset: number) {
+  let next: number | null = offset;
+  const messages: any[] = [];
+  let page: any;
+  do {
+    page = await callTool<any>(p, 'read_task', { taskId, offset: next, detail: true });
+    messages.push(...(page.messages ?? []));
+    next = page.nextOffset ?? null;
+  } while (next != null);
+  return { messages, title: page.title as string | undefined, state: page.state as string | undefined, approvals: (page.approvals ?? []) as Approval[] };
+}
+
+export type Command = { command: string; description: string };
+export const listCommands = (p: Computer) => callTool<{ commands: Command[] }>(p, 'list_commands').then((r) => r.commands ?? []);
+
+export const readItem = (p: Computer, taskId: string, id: string) =>
+  callTool<{ output: string }>(p, 'read_item', { taskId, id }).then((r) => r.output);
+
+const images = new Map<string, Promise<string>>();
+
+/** A NovaCode image as a data URI, fetched in frame-sized pieces and kept for the session. */
+export function readImage(p: Computer, id: string): Promise<string> {
+  const key = `${p.id}:${id}`;
+  let known = images.get(key);
+  if (!known) {
+    known = (async () => {
+      let data = '';
+      let offset: number | null = 0;
+      while (offset != null) {
+        const chunk: { data: string; next: number | null; mime: string } = await callTool(p, 'read_image', { id, offset });
+        data += chunk.data;
+        offset = chunk.next;
+      }
+      return `data:image/jpeg;base64,${data}`;
+    })();
+    known.catch(() => images.delete(key));
+    images.set(key, known);
+  }
+  return known;
+}
+
+const UPLOAD_PIECE = 150_000;
+
+/** Sends a photo or voice note in pieces that fit one relay frame; resolves to its upload id. */
+export async function upload(p: Computer, base64: string): Promise<string> {
+  let id: string | undefined;
+  for (let at = 0; at < base64.length; at += UPLOAD_PIECE) {
+    const piece = base64.slice(at, at + UPLOAD_PIECE);
+    const result: { id: string } = await callTool(p, 'upload', id ? { id, data: piece } : { data: piece });
+    id = result.id;
+  }
+  if (!id) throw new Error('Nothing to send.');
+  return id;
+}
+
+export type Outgoing = { text: string; images?: string[]; audio?: string; folder?: string };
+
+/** NovaDesk's answer when a task has no folder and none is open. */
+export const needsFolder = (error: unknown) => error instanceof Error && /No folder is open on NovaDesk/.test(error.message);
+export const send = (p: Computer, taskId: string, message: Outgoing) =>
+  callTool<{ started: boolean; steered?: boolean; text?: string }>(p, 'send_message', { taskId, ...message });
+
+// NovaDesk's task actions.
+export const steerTask = (p: Computer, taskId: string, text: string) => callTool<unknown>(p, 'steer_task', { taskId, text });
+export const queueMessage = (p: Computer, taskId: string, text: string) => callTool<unknown>(p, 'queue_message', { taskId, text });
+export const renameTask = (p: Computer, taskId: string, title: string) => callTool<unknown>(p, 'rename_task', { taskId, title });
+export const pinTask = (p: Computer, taskId: string, pinned: boolean) => callTool<unknown>(p, 'pin_task', { taskId, pinned });
+export const archiveTask = (p: Computer, taskId: string) => callTool<unknown>(p, 'archive_task', { taskId });
+export const createAgentTask = (p: Computer, title: string, agent?: string, folder?: string) =>
+  callTool<{ taskId: string; title?: string }>(p, 'create_task', {
+    title,
+    ...(agent ? { agent } : {}),
+    ...(folder ? { folder } : {}),
+  });

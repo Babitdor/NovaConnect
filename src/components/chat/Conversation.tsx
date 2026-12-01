@@ -1,0 +1,379 @@
+import * as Haptics from 'expo-haptics';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  interruptTask,
+  listCommands,
+  needsFolder,
+  queueMessage,
+  respondApproval,
+  send,
+  steerTask,
+  upload,
+} from '../../lib/api';
+import type { Approval, Command, Computer, Project } from '../../lib/api';
+import { rowsOf } from '../../lib/items';
+import type { Row } from '../../lib/items';
+import { fonts, type, usePalette } from '../../lib/theme';
+import { useConversation } from '../../lib/useConversation';
+import { useElapsed } from '../../lib/useElapsed';
+import { useKeyboardHeight } from '../../lib/useKeyboard';
+import { Markdown } from '../Markdown';
+import { Button, Chip } from '../ui';
+import { Composer } from './Composer';
+import type { Attachment, SendMode } from './Composer';
+import { ItemRow, ToolGroup } from './ItemRow';
+
+const CODE_SHORTCUTS = ['/goal', '/btw', '/redirect', '/compact', '/model'];
+const DESK_SHORTCUTS = ['/new', '/compress'];
+const JUMP_AFTER = 320; // px from the end before "Latest" appears
+
+/** One task's conversation: the live transcript, pending approvals and the composer. */
+export function Conversation({
+  computer,
+  taskId,
+  host,
+  onError,
+  empty,
+  projects = [],
+}: {
+  computer: Computer;
+  taskId: string;
+  host: 'code' | 'desk';
+  onError: (error: unknown) => void;
+  empty: { title: string; body: string };
+  /** NovaDesk: the folders a task without one may be given. */
+  projects?: Project[];
+}) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const conversation = useConversation(computer, taskId, onError);
+  const { items, running, approvals, startedAt, loaded, error, refresh } = conversation;
+  const elapsed = useElapsed(running ? startedAt : null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [answering, setAnswering] = useState('');
+  const [commands, setCommands] = useState<Command[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [jump, setJump] = useState(false);
+  // A NovaDesk message waiting for its task to be given a folder.
+  const [folderFor, setFolderFor] = useState<{ text: string; mode: SendMode } | null>(null);
+  const rows = useMemo(() => rowsOf(items), [items]);
+
+  // Follow new messages unless the reader scrolled up. Content that shrinks (a
+  // card folding) or a list that changes height (an approval card) never counts
+  // as scrolling away.
+  const list = useRef<FlatList<Row>>(null);
+  const follow = useRef(true);
+  const lastY = useRef(0);
+  const lastHeight = useRef(0);
+  const jumping = useRef(false);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The list learns a new item's height a moment after it reports the change, so
+  // scrolling waits for that frame (and a burst of changes scrolls once).
+  const toEnd = useCallback(() => {
+    if (!follow.current || pending.current) return;
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      if (follow.current) list.current?.scrollToEnd({ animated: true });
+    }, 60);
+  }, []);
+  useEffect(
+    () => () => {
+      if (pending.current) clearTimeout(pending.current);
+    },
+    [],
+  );
+  useEffect(() => toEnd(), [keyboard, toEnd]);
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const y = contentOffset.y;
+    const distance = contentSize.height - y - layoutMeasurement.height;
+    if (distance < 80) follow.current = true;
+    else if (y < lastY.current - 4 && contentSize.height >= lastHeight.current) follow.current = false;
+    lastY.current = y;
+    lastHeight.current = contentSize.height;
+    const away = distance > JUMP_AFTER && !follow.current;
+    if (away !== jumping.current) {
+      jumping.current = away;
+      setJump(away);
+    }
+  };
+  const jumpToLatest = () => {
+    Haptics.selectionAsync().catch(() => {});
+    follow.current = true;
+    jumping.current = false;
+    setJump(false);
+    list.current?.scrollToEnd({ animated: true });
+  };
+
+  // Items that arrive while the screen is open strike in; history is drawn still.
+  // (Each task gets its own Conversation, keyed by the pane, so this starts over per task.)
+  const [strikeFrom, setStrikeFrom] = useState<number | null>(null);
+  if (loaded && strikeFrom === null) setStrikeFrom(items.length);
+
+  useEffect(() => {
+    let live = true;
+    listCommands(computer)
+      .then((menu) => live && setCommands(menu))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [computer]);
+
+  const deliver = useCallback(
+    async (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; folder?: string }) => {
+      setSending(true);
+      setSendError('');
+      try {
+        if (host === 'desk' && extra.mode === 'steer') await steerTask(computer, taskId, text);
+        else if (host === 'desk' && extra.mode === 'queue') await queueMessage(computer, taskId, text);
+        else {
+          const images = [];
+          for (const image of extra.images) images.push(await upload(computer, image.base64));
+          const audio = extra.audio ? await upload(computer, extra.audio) : undefined;
+          await send(computer, taskId, { text, images: images.length ? images : undefined, audio, folder: extra.folder });
+        }
+        follow.current = true;
+        await refresh();
+        return true;
+      } catch (err) {
+        if (host === 'desk' && needsFolder(err)) {
+          setFolderFor({ text, mode: extra.mode });
+          return false;
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        setSendError(err instanceof Error ? err.message : String(err));
+        onError(err);
+        return false;
+      } finally {
+        setSending(false);
+      }
+    },
+    [computer, taskId, host, refresh, onError],
+  );
+
+  const answerQuestion = useCallback((text: string) => deliver(text, { images: [], mode: 'send' }), [deliver]);
+
+  const stop = useCallback(async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    try {
+      if (host === 'code') await send(computer, taskId, { text: '/stop' });
+      else await interruptTask(computer, taskId);
+      await refresh();
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    }
+  }, [computer, taskId, host, refresh]);
+
+  const decide = useCallback(
+    async (approval: Approval, approve: boolean) => {
+      setAnswering(approval.id);
+      try {
+        await respondApproval(computer, taskId, approval.id, approve);
+        Haptics.notificationAsync(approve ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        await refresh();
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setAnswering('');
+      }
+    },
+    [computer, taskId, refresh],
+  );
+
+  const pull = useCallback(async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  }, [refresh]);
+
+  const renderRow = useCallback(
+    ({ item: row }: { item: Row }) => {
+      const strike = strikeFrom !== null && row.index >= strikeFrom;
+      return 'tools' in row ? (
+        <ToolGroup tools={row.tools} computer={computer} taskId={taskId} strike={strike} />
+      ) : (
+        <ItemRow item={row.item} computer={computer} taskId={taskId} strike={strike} onAnswer={answerQuestion} />
+      );
+    },
+    [strikeFrom, computer, taskId, answerQuestion],
+  );
+
+  return (
+    <View style={[styles.fill, { paddingBottom: keyboard }]}>
+      {error ? (
+        <View style={[styles.banner, { borderColor: palette.proof }]} accessibilityLiveRegion="polite">
+          <Text style={[type.meta, { color: palette.proof }]} numberOfLines={2}>
+            {`${error} Retrying…`}
+          </Text>
+        </View>
+      ) : null}
+      <View style={styles.fill}>
+        <FlatList
+          ref={list}
+          data={rows}
+          keyExtractor={(row) => row.key}
+          renderItem={renderRow}
+          contentContainerStyle={styles.log}
+          onScroll={onScroll}
+          scrollEventThrottle={100}
+          onContentSizeChange={toEnd}
+          onLayout={toEnd}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pull} tintColor={palette.accent} colors={[palette.accent]} />}
+          ListEmptyComponent={
+            loaded && !error ? (
+              <View style={styles.empty}>
+                <Text style={[type.title, { color: palette.accent, textAlign: 'center' }]}>{empty.title}</Text>
+                <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>{empty.body}</Text>
+              </View>
+            ) : undefined
+          }
+          ListFooterComponent={running && items.length ? <Working elapsed={elapsed} /> : undefined}
+          initialNumToRender={24}
+          windowSize={11}
+        />
+        {jump ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Jump to the latest message"
+            onPress={jumpToLatest}
+            style={({ pressed }) => [styles.jump, { borderColor: palette.accent, backgroundColor: palette.ground, opacity: pressed ? 0.8 : 1 }]}
+          >
+            <Text style={[type.chip, { color: palette.accent }]}>↓ LATEST</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {approvals.map((approval) => (
+        <View key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
+          <Chip label={approval.title || 'Approval needed'} strike />
+          <ScrollView style={styles.approvalText} nestedScrollEnabled>
+            <Markdown text={approval.text || 'Nova wants to run a tool.'} />
+          </ScrollView>
+          <View style={styles.approvalActions}>
+            <View style={styles.grow}>
+              <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => decide(approval, false)} />
+            </View>
+            <View style={styles.grow}>
+              <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(approval, true)} />
+            </View>
+          </View>
+        </View>
+      ))}
+      {sendError ? (
+        <Text accessibilityRole="alert" style={[type.meta, styles.sendError, { color: palette.proof }]}>
+          {sendError}
+        </Text>
+      ) : null}
+      <Composer
+        host={host}
+        running={running}
+        elapsed={elapsed}
+        commands={commands}
+        busy={sending}
+        keyboardOpen={keyboard > 0}
+        onSend={deliver}
+        onStop={stop}
+        shortcuts={host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
+      />
+      <FolderSheet
+        open={!!folderFor}
+        projects={projects}
+        bottom={insets.bottom}
+        onClose={() => setFolderFor(null)}
+        onChoose={async (root) => {
+          const waiting = folderFor;
+          setFolderFor(null);
+          if (waiting) await deliver(waiting.text, { images: [], mode: waiting.mode, folder: root });
+        }}
+      />
+    </View>
+  );
+}
+
+function Working({ elapsed }: { elapsed: string }) {
+  const palette = usePalette();
+  return (
+    <View style={[styles.working, { borderColor: palette.line }]} accessibilityLabel={`Working for ${elapsed}`}>
+      <View style={[styles.dot, { backgroundColor: palette.live }]} />
+      <Text style={[type.meta, styles.grow, { color: palette.muted }]}>Working…</Text>
+      {elapsed ? <Text style={[type.meta, { color: palette.ink, fontFamily: fonts.monoMedium }]}>{elapsed}</Text> : null}
+    </View>
+  );
+}
+
+/** NovaDesk: choose the folder a task without one works in; NovaDesk opens it. */
+function FolderSheet({
+  open,
+  projects,
+  bottom,
+  onClose,
+  onChoose,
+}: {
+  open: boolean;
+  projects: Project[];
+  bottom: number;
+  onClose: () => void;
+  onChoose: (root: string) => void;
+}) {
+  const palette = usePalette();
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, styles.scrim]} />
+      <View style={[styles.sheet, { paddingBottom: bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
+        <Text style={[type.title, { color: palette.ink }]}>Choose a folder</Text>
+        <Text style={[type.small, { color: palette.muted }]}>
+          NovaDesk has no folder open. Pick where this task works; NovaDesk opens it and sends your message.
+        </Text>
+        <ScrollView style={styles.folders}>
+          {projects.length ? (
+            projects.map((project) => (
+              <Pressable
+                key={project.root}
+                accessibilityRole="button"
+                onPress={() => onChoose(project.root)}
+                style={({ pressed }) => [styles.folder, { borderColor: palette.line, opacity: pressed ? 0.7 : 1 }]}
+              >
+                <Text style={[type.small, { color: palette.ink, fontFamily: fonts.monoBold }]}>{project.name}</Text>
+                <Text numberOfLines={1} style={[type.meta, { color: palette.muted }]}>
+                  {project.root}
+                </Text>
+              </Pressable>
+            ))
+          ) : (
+            <Text style={[type.small, { color: palette.muted }]}>
+              NovaDesk has no recent folders yet. Open one on the computer once; it is offered here after that.
+            </Text>
+          )}
+        </ScrollView>
+        <Button label="Cancel" kind="ghost" onPress={onClose} />
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  grow: { flex: 1 },
+  banner: { borderBottomWidth: 1, paddingHorizontal: 16, paddingVertical: 6 },
+  log: { padding: 14, gap: 10, flexGrow: 1 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 80, paddingHorizontal: 24 },
+  working: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 12, minHeight: 40 },
+  dot: { width: 8, height: 8 },
+  jump: { position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, justifyContent: 'center' },
+  approval: { borderWidth: 2, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
+  approvalText: { maxHeight: 200 },
+  approvalActions: { flexDirection: 'row', gap: 8 },
+  sendError: { paddingHorizontal: 14, paddingBottom: 4 },
+  scrim: { backgroundColor: 'rgba(3, 14, 62, 0.55)' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 2, padding: 18, gap: 12, maxHeight: '75%' },
+  folders: { flexGrow: 0 },
+  folder: { borderWidth: 1, minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, justifyContent: 'center' },
+});

@@ -42,8 +42,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="pair" options={{ title: 'Pair' }} />
-        <Stack.Screen name="tasks" options={{ title: 'Tasks' }} />
-        <Stack.Screen name="task/[id]" options={{ title: 'Session' }} />
+        <Stack.Screen name="home" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
       </Stack>
     </>

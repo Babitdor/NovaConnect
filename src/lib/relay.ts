@@ -51,6 +51,7 @@ export class RelayConnection {
   private ping: ReturnType<typeof setInterval> | null = null;
   private pong: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
+  private events = new Set<(event: any) => void>();
   private ready: (() => void)[] = [];
   private closed = false;
 
@@ -65,6 +66,14 @@ export class RelayConnection {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Unsolicited messages from the computer, such as "the transcript changed". */
+  onEvent(listener: (event: any) => void): () => void {
+    this.events.add(listener);
+    return () => {
+      this.events.delete(listener);
+    };
   }
 
   private emit() {
@@ -145,6 +154,10 @@ export class RelayConnection {
           body = unseal(this.key, 'h2d', frame.box, this.replay);
         } catch {
           return; // not from our computer, or replayed: drop it
+        }
+        if (body?.event) {
+          for (const listener of this.events) listener(body.event);
+          return;
         }
         const rpc = body?.rpc;
         const pending = typeof rpc?.id === 'number' ? this.pending.get(rpc.id) : undefined;

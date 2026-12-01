@@ -4,9 +4,31 @@ The phone app for Nova. Pair it with a NovaCode session (`/remote start mobile`)
 NovaDesk, follow the conversation live, send Nova messages and approve its tool calls from
 your phone, on any Wi-Fi or mobile data network.
 
+<p>
+  <img src="docs/screenshots/code-working.png" width="200" alt="A NovaCode turn: plan, reasoning, a running tool and a subagent">
+  <img src="docs/screenshots/code-approval.png" width="200" alt="A tool approval on the phone, with Approve and Reject">
+  <img src="docs/screenshots/code-diff.png" width="200" alt="An edit shown as a coloured diff, and the reply">
+  <img src="docs/screenshots/desk-tasks.png" width="200" alt="NovaDesk's task drawer">
+</p>
+
 Built with Expo SDK 58 (React Native 0.88, Expo Router). Runs on Android, iOS and the web.
 
-## Run it
+## Install on Android
+
+1. On your phone, open the latest release:
+   [github.com/Babitdor/NovaConnect/releases/latest](https://github.com/Babitdor/NovaConnect/releases/latest).
+2. Download `NovaConnect-<version>.apk` and open it. Android asks once to allow installs
+   from your browser or file manager; allow it, then tap **Install**.
+3. Open **NovaConnect** (the Nova coin on your home screen) and pair it (below).
+
+The APK is built by Expo's build service from this repository (`eas build --profile
+preview`, see `eas.json`). An update is the same steps with the newer APK; your paired
+computers stay.
+
+**iPhone:** there is no App Store build yet. Use Expo Go (below) or build it yourself with
+`npx expo run:ios`.
+
+## Run it from source
 
 ```sh
 npm install --legacy-peer-deps
@@ -15,7 +37,8 @@ npx expo start
 
 Open the project in **Expo Go** on your phone (scan the QR code Expo prints), or make a
 development build with `npx expo run:android` / `npx expo run:ios`. `npx expo start --web`
-runs it in a browser.
+runs it in a browser. In Expo Go the phone shows Expo Go's icon; the Nova coin icon comes
+with an installed build.
 
 ## Pair from anywhere
 
@@ -38,19 +61,63 @@ Pairings and the phone's identity are kept in the keychain / keystore
 
 ## What it does
 
-- **Boot press:** the emblem is struck above the wordmark while the app states what it is
-  really doing: pairing found, host answering, session opened.
-- **Session:** the live conversation (Markdown with headings, lists, code and tool calls),
-  a working / fault status line, a composer that keeps your draft if sending fails, pull to
-  refresh, and long-press to copy a message. New entries strike in; history is drawn still.
-- **Tasks (NovaDesk):** the task list with live chips, a new task, and Stop for a running task.
-  A NovaCode host has one session and opens it directly.
-- **Approvals:** when Nova asks before running a tool, the request appears above the
-  composer with Approve and Reject.
-- **Settings:** saved computers with live presence (online, offline, reconnecting), pairing
-  another, removing one, appearance (System, Dark, Light), and what the connection is and is not.
-- Polling pauses while the app is in the background; the relay connection reconnects with
-  backoff and resumes.
+Two tabs in the header, one per kind of computer:
+
+**NovaCode.** Everything the Telegram bridge offers, drawn natively:
+
+- **Sessions.** The main session and every `/session new` tab, as chips. Each has its own
+  conversation, like a Telegram topic.
+- **The live conversation.**
+  - Streaming replies (Markdown with headings, lists, code and coloured diffs).
+  - Collapsible thinking.
+  - Tool calls with their input, output (the full output on request) and edits as diffs.
+  - The plan as a todo card, subagents with live progress, and Team mode's messages
+    between agents.
+  - Images Nova shows or reads, which open full screen.
+- **Questions and approvals.**
+  - A question from Nova shows its options as buttons.
+  - A tool or plan approval has Approve and Reject, so a phone turn never needs
+    auto-approve.
+- **The composer.**
+  - Type `/` for every slash command and skill NovaCode offers.
+  - Shortcuts for `/goal`, `/btw`, `/redirect`, `/compact` and `/model`.
+  - Attach photos (camera or library) and record voice notes. Voice notes are
+    transcribed on the computer with the `voice` extra.
+  - While Nova works, a message steers it and Stop ends the turn.
+- **Updates.** Over the relay, the computer tells the phone when something changed, so
+  updates arrive at once with no busy polling.
+
+**NovaDesk.**
+
+- **A task sidebar.** A slide-in drawer (☰) with search, then Working, Pinned and Tasks.
+- **Tasks.** Create a task with an agent picker. Long-press a task to rename, pin or
+  archive it.
+- **The same rich conversation,** with the harness's thinking and tools, and its tool and
+  plan approvals.
+- **While a turn runs,** choose Steer (into the running turn) or Queue (after it), or
+  Stop it.
+
+**Everywhere.**
+
+- **Saved computers.** Several per tab, with live presence (online, offline,
+  reconnecting) and a switcher.
+- **Settings.** Pairing, removing a computer, appearance (System, Dark, Light), and what
+  the connection is and is not.
+- **The boot press.** It states what is really happening, then opens the tabs.
+- **Connection.** Polling pauses in the background, and the relay connection reconnects
+  with backoff and resumes.
+
+## Screenshots
+
+| | | | |
+|---|---|---|---|
+| ![Pairing: the six-digit code to compare](docs/screenshots/pair.png) | ![A working turn](docs/screenshots/code-working.png) | ![A phone approval](docs/screenshots/code-approval.png) | ![A diff and the reply](docs/screenshots/code-diff.png) |
+| Pairing: compare the code | NovaCode, working | Approve from the phone | Edits as diffs |
+| ![Slash commands](docs/screenshots/code-slash.png) | ![NovaDesk chat](docs/screenshots/desk-chat.png) | ![NovaDesk tasks](docs/screenshots/desk-tasks.png) | ![Light mode](docs/screenshots/desk-light.png) |
+| `/` lists every command | NovaDesk chat | The task drawer | Light mode |
+
+Taken from the web build against scripted NovaCode and NovaDesk hosts, through a real
+relay.
 
 ## Design
 
@@ -80,10 +147,13 @@ NovaCode and NovaDesk serve the same JSON-RPC subset (`initialize`, `list_tasks`
 ## Layout
 
 ```
-src/app/            screens: start (boot press), pair, tasks, task/[id], settings
-src/components/     ui (Plate, DieHeader, Chip, Button, LiveDot), Bubble, Markdown, BootPress
-src/lib/            api, relay, crypto, identity, pairing, session (saved computers), presence,
-                    storage, theme, motion, usePoll, useHostError
+src/app/            screens: start (boot press), home (the two tabs), pair, settings
+src/components/     ui (Plate, DieHeader, Chip, Button, LiveDot), Markdown, BootPress
+src/components/chat/  Conversation, ItemRow (every item kind), Composer, ImageView
+src/components/panes/ CodePane (sessions), DeskPane (task drawer, new task), shared
+src/lib/            api, items (the transcript model), useConversation, relay, crypto, identity,
+                    pairing, session (saved computers), presence, storage, theme, motion,
+                    usePoll, useHostError
 relay/              the NovaConnect relay: a Cloudflare Worker with a Durable Object per computer
 docs/relay.md       setup, protocol and security model
 tests/              crypto vectors shared with NovaCode and NovaDesk, link parsing
@@ -96,7 +166,7 @@ assets/             icon, adaptive icon, splash and emblem, made from the Nova c
 npx tsc --noEmit
 npx expo lint
 npx expo-doctor
-npm test                       # crypto vectors and link parsing
+npm test                       # crypto vectors, link parsing, the transcript model
 cd relay && npm test           # relay rules; npm run dev + npm run test:live for the Worker
 ```
 

@@ -192,6 +192,43 @@ socket says who it is:
 | relay | `{t:"undeliverable"}`, `{t:"error", error}` | the other side is offline; a bad or rate-limited frame |
 | either | `"ping"` → `"pong"` | keep-alive, answered without waking the relay |
 
+## App protocol (inside the sealed envelopes)
+
+The phone's calls are JSON-RPC `tools/call`s, the same over the relay and on the local
+network.
+
+### Both hosts
+
+- `initialize` → `serverInfo.name` (`novacode-cli` or `nova-desktop`), and
+  `capabilities.novaconnect` (2 for typed transcripts) and `capabilities.push`.
+- `list_tasks` → tasks: NovaCode's sessions, or NovaDesk's tasks.
+- `send_message {taskId, text}`.
+- `respond_approval {taskId, id, approve}`.
+
+### NovaCode
+
+- `read_task {taskId, since}` → `{items, rev, more, state, approvals}`. Only what changed
+  after revision `since`. Each item has `id`, `kind` and `rev`; a deleted item comes as
+  `{id, deleted: true}`.
+- `read_item {taskId, id}` → a tool's whole output.
+- `read_image {id, offset}` → an image in base64 pieces.
+- `upload {id?, data}` → photos and voice notes in pieces of 160,000 base64 characters or
+  fewer.
+- `send_message {images?, audio?}` → attaches the uploads.
+- `list_commands` → the slash menu.
+
+While phones are online, the host sends a sealed `{event: {changed: {taskId: rev}}}`,
+batched every 250 ms, so the app reads only when something changed.
+
+### NovaDesk
+
+- `read_task {taskId, offset, detail: true}` → messages with ids, including thinking.
+- `steer_task`, `queue_message`, `create_task {agent}`, `rename_task`, `pin_task`,
+  `archive_task` and `interrupt_task`.
+
+Every answer is clipped to fit one relay frame: tool output to 4,000 characters, with the
+whole output available on request.
+
 ## Tests
 
 | Where | Command | What |

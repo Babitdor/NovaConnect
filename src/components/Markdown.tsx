@@ -90,9 +90,26 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
                 {block.lang ? (
                   <Text style={[type.chip, styles.lang, { color: palette.accent }]}>{block.lang.toUpperCase()}</Text>
                 ) : null}
-                <Text selectable style={[styles.code, { color: palette.ink }]}>
-                  {block.text}
-                </Text>
+                {block.lang === 'diff' ? (
+                  block.text.split('\n').map((line, n) => (
+                    <Text
+                      key={n}
+                      selectable
+                      style={[
+                        styles.code,
+                        {
+                          color: line.startsWith('+') ? palette.live : line.startsWith('-') ? palette.proof : line.startsWith('@@') ? palette.accent : palette.muted,
+                        },
+                      ]}
+                    >
+                      {line || ' '}
+                    </Text>
+                  ))
+                ) : (
+                  <Text selectable style={[styles.code, { color: palette.ink }]}>
+                    {block.text}
+                  </Text>
+                )}
               </View>
             );
           case 'heading':

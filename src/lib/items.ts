@@ -1,0 +1,193 @@
+/**
+ * One transcript model for both hosts. NovaCode sends typed items (kind, id,
+ * rev) and only what changed since a revision; NovaDesk sends role-tagged
+ * messages with ids, paged by offset. Both become `Item`s, keyed by id and
+ * ordered by when they were made.
+ */
+
+export type Todo = { content: string; status: string };
+
+type Base = { id: string; rev?: number };
+export type Item = Base &
+  (
+    | { kind: 'user'; text: string; images?: string[]; via?: string; voice?: boolean; steered?: boolean }
+    | { kind: 'assistant'; text: string; author?: string | null; streaming?: boolean }
+    | { kind: 'thinking'; text: string; active?: boolean }
+    | {
+        kind: 'tool';
+        name?: string;
+        label: string;
+        input?: string;
+        output?: string;
+        ok?: boolean | null;
+        running?: boolean;
+        truncated?: boolean;
+        duration?: number;
+        path?: string;
+        diff?: string;
+        added?: number;
+        removed?: number;
+      }
+    | { kind: 'todos'; todos: Todo[] }
+    | { kind: 'subagent'; agent: string; label: string; status: string; preview?: string; duration?: number | null; error?: string }
+    | { kind: 'team'; sender: string; to: string; text: string; report?: boolean }
+    | { kind: 'image'; image: string; width?: number; height?: number; caption?: string }
+    | { kind: 'question'; text: string; options: string[]; open: boolean }
+    | { kind: 'notice'; text: string; level?: string }
+    | { kind: 'error'; text: string }
+  );
+
+/**
+ * The live status line NovaCode 1.2.112 and earlier send to the phone as a
+ * notice ("⚙️ **Working** · 0:12 … ✍️ the reply so far"), optionally after a
+ * session label. Newer NovaCode sends structured items instead; for an older
+ * one it is skipped, or the reply would show twice.
+ */
+const STATUS_LINE = /^(?:`[^`\n]*`\s*)?(?:⚙|✅|❌|⏹)️?\s*\*\*(?:Working|Done|Failed|Stopped)/u;
+export const isStatusLine = (text: string) => STATUS_LINE.test(text.trim());
+
+/** NovaDesk's role-tagged message (read_task with detail) as an Item. */
+export function fromMessage(message: any, fallbackId: string): Item | null {
+  const id = String(message?.id ?? fallbackId);
+  const text = typeof message?.text === 'string' ? message.text : '';
+  switch (message?.role) {
+    case 'user':
+      return { id, kind: 'user', text, steered: !!message.steered };
+    case 'assistant':
+      return { id, kind: 'assistant', text, author: message.author ?? null };
+    case 'thinking':
+      return { id, kind: 'thinking', text, active: !!message.active };
+    case 'tool':
+      return {
+        id,
+        kind: 'tool',
+        label: String(message.label ?? 'tool'),
+        input: message.input ?? '',
+        output: message.output ?? '',
+        ok: message.ok ?? null,
+        running: message.finished === false && message.ok == null,
+        truncated: !!message.truncated,
+      };
+    case 'notice':
+      return isStatusLine(text) ? null : { id, kind: 'notice', text, level: message.level };
+    case 'error':
+      return { id, kind: 'error', text };
+    default:
+      return text ? { id, kind: 'notice', text } : null;
+  }
+}
+
+/** Item order: creation order, which both hosts encode in their ids. */
+function order(id: string): number {
+  const n = Number(id.match(/(\d+)$/)?.[1]);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export type Transcript = {
+  items: Item[];
+  byId: Map<string, Item>;
+};
+
+export const emptyTranscript = (): Transcript => ({ items: [], byId: new Map() });
+
+/**
+ * Applies changed items (a deleted one has `deleted: true`). Returns the same
+ * transcript object when nothing changed, so React skips the render.
+ */
+export function merge(current: Transcript, changes: any[], { sortByRev = false } = {}): Transcript {
+  if (!changes.length) return current;
+  const byId = new Map(current.byId);
+  let changed = false;
+  for (const change of changes) {
+    const id = String(change.id);
+    if (change.deleted) {
+      changed = byId.delete(id) || changed;
+      continue;
+    }
+    const previous = byId.get(id);
+    if (previous && JSON.stringify(previous) === JSON.stringify(change)) continue;
+    byId.set(id, change as Item);
+    changed = true;
+  }
+  if (!changed) return current;
+  const items = [...byId.values()];
+  // NovaCode ids are numbers in creation order; NovaDesk keeps the page order it sent.
+  if (sortByRev) items.sort((a, b) => order(a.id) - order(b.id));
+  return { items, byId };
+}
+
+/** The options a NovaCode question offers, answered by sending the number. */
+export function optionAnswer(index: number): string {
+  return String(index + 1);
+}
+
+/** What a tool card says in one line while folded. */
+export function toolSummary(item: Extract<Item, { kind: 'tool' }>): string {
+  if (item.diff && item.path) {
+    const counts = [item.added ? `+${item.added}` : '', item.removed ? `−${item.removed}` : ''].filter(Boolean).join(' ');
+    return `${item.path}${counts ? ` · ${counts}` : ''}`;
+  }
+  return item.label;
+}
+
+/** Diff lines with their tone, for colouring. */
+export function diffLines(diff: string): { text: string; tone: 'add' | 'remove' | 'hunk' | 'plain' }[] {
+  return diff.split('\n').map((text) => ({
+    text,
+    tone: text.startsWith('@@')
+      ? 'hunk'
+      : text.startsWith('+') && !text.startsWith('+++')
+        ? 'add'
+        : text.startsWith('-') && !text.startsWith('---')
+          ? 'remove'
+          : 'plain',
+  }));
+}
+
+/** Filters the slash menu for what is being typed after "/". */
+export function matchCommands<T extends { command: string; description: string }>(menu: T[], typed: string, limit = 6): T[] {
+  if (!typed.startsWith('/') || typed.includes(' ')) return [];
+  const query = typed.slice(1).toLowerCase().replace(/-/g, '_');
+  const starts = menu.filter((c) => c.command.toLowerCase().startsWith(query));
+  const contains = menu.filter((c) => !c.command.toLowerCase().startsWith(query) && c.command.toLowerCase().includes(query));
+  return [...starts, ...contains].slice(0, limit);
+}
+
+export type ToolItem = Extract<Item, { kind: 'tool' }>;
+/** What the list draws: an item, or a run of consecutive tool calls folded into one row. */
+export type Row = { key: string; index: number; item: Item } | { key: string; index: number; tools: ToolItem[] };
+
+/** Folds runs of two or more consecutive tool calls into one collapsible row. */
+export function rowsOf(items: Item[]): Row[] {
+  const rows: Row[] = [];
+  let run: { index: number; tools: ToolItem[] } | null = null;
+  const flush = () => {
+    if (!run) return;
+    if (run.tools.length > 1) rows.push({ key: `tools-${run.tools[0].id}`, index: run.index, tools: run.tools });
+    else rows.push({ key: run.tools[0].id, index: run.index, item: run.tools[0] });
+    run = null;
+  };
+  items.forEach((item, index) => {
+    if (item.kind === 'tool') {
+      if (!run) run = { index, tools: [] };
+      run.tools.push(item);
+      return;
+    }
+    flush();
+    rows.push({ key: item.id, index, item });
+  });
+  flush();
+  return rows;
+}
+
+/** One line for a folded run: the running call, else what finished. */
+export function toolRunSummary(tools: ToolItem[]): { running: boolean; failed: number; text: string; seconds: number } {
+  const running = tools.find((t) => t.running);
+  const failed = tools.filter((t) => t.ok === false).length;
+  const seconds = Math.round(tools.reduce((sum, t) => sum + (t.duration ?? 0), 0) * 10) / 10;
+  const done = tools.filter((t) => !t.running).length;
+  const text = running
+    ? toolSummary(running)
+    : `${done} done${failed ? ` · ${failed} failed` : ''}`;
+  return { running: !!running, failed, text, seconds };
+}
