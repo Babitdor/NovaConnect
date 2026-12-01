@@ -1,9 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Host } from './api';
 import type { Pairing } from './pairing';
+import { deleteItem, getItem, setItem } from './storage';
 
 const BASE_KEY = 'novaconnect.base';
 const TOKEN_KEY = 'novaconnect.token';
@@ -19,7 +19,7 @@ type Session = {
 
 const SessionContext = createContext<Session | null>(null);
 
-/** The pairing (host and token), kept in the platform keychain / keystore. */
+/** The pairing (host and token), kept in the platform keychain / keystore (see storage). */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [pairing, setPairing] = useState<Pairing | null>(null);
@@ -29,8 +29,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         const [base, token] = await Promise.all([
-          SecureStore.getItemAsync(BASE_KEY),
-          SecureStore.getItemAsync(TOKEN_KEY),
+          getItem(BASE_KEY),
+          getItem(TOKEN_KEY),
         ]);
         if (base && token) setPairing({ base, token });
       } finally {
@@ -40,16 +40,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pair = useCallback(async (next: Pairing) => {
-    await SecureStore.setItemAsync(BASE_KEY, next.base);
-    await SecureStore.setItemAsync(TOKEN_KEY, next.token);
+    await setItem(BASE_KEY, next.base);
+    await setItem(TOKEN_KEY, next.token);
     setHost(null);
     setPairing(next);
   }, []);
 
   const unpair = useCallback(async () => {
     await Promise.all([
-      SecureStore.deleteItemAsync(BASE_KEY),
-      SecureStore.deleteItemAsync(TOKEN_KEY),
+      deleteItem(BASE_KEY),
+      deleteItem(TOKEN_KEY),
     ]);
     setHost(null);
     setPairing(null);

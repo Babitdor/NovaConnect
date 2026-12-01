@@ -1,71 +1,82 @@
+import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import {
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Bubble } from '../../components/Bubble';
-import { Unpaired, interruptTask, readAll, sendMessage } from '../../lib/api';
+import { HeaderButton, LiveDot } from '../../components/ui';
+import { interruptTask, readAll, sendMessage } from '../../lib/api';
 import type { Message } from '../../lib/api';
 import { useSession } from '../../lib/session';
-import { mono, usePalette } from '../../lib/theme';
+import { fonts, type, usePalette } from '../../lib/theme';
+import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 
-/** One task's transcript, live, with a composer. */
-export default function TaskScreen() {
+const WORKING: Message = { role: 'notice', text: 'Nova is working…' };
+
+/** One session's conversation, live, with a composer. */
+export default function Session() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { id, title: initialTitle } = useLocalSearchParams<{ id: string; title?: string }>();
-  const { pairing, host, unpair } = useSession();
+  const { pairing, host } = useSession();
+  const { error, fail, clear } = useHostError();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [title, setTitle] = useState(initialTitle || (host === 'NovaCode CLI' ? 'NovaCode CLI' : 'Task'));
+  // Entries at or past this index arrived while the screen was open: they strike in.
+  const [strikeFrom, setStrikeFrom] = useState(Number.MAX_SAFE_INTEGER);
+  const [title, setTitle] = useState(initialTitle || (host === 'NovaCode CLI' ? 'NovaCode CLI' : 'Session'));
   const [running, setRunning] = useState(false);
-  const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const scroller = useRef<ScrollViewInstance>(null);
-  const pinned = useRef(true); // follow new messages while the user is at the bottom
+  const [refreshing, setRefreshing] = useState(false);
+  const list = useRef<FlatList<Message>>(null);
+  const pinned = useRef(true); // follow new messages only while the reader is at the end
   const signature = useRef('');
-
-  const fail = useCallback(
-    async (err: unknown) => {
-      if (err instanceof Unpaired) {
-        await unpair();
-        router.replace({ pathname: '/pair', params: { reason: err.message } });
-      } else {
-        setError((err as Error).message);
-      }
-    },
-    [unpair],
-  );
+  const count = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!pairing || !id) return;
     try {
       const transcript = await readAll(pairing, id);
-      setError('');
+      clear();
       setRunning(transcript.state === 'running');
       if (transcript.title) setTitle(transcript.title);
       const next = JSON.stringify(transcript.messages);
       if (next !== signature.current) {
-        signature.current = next; // unchanged transcripts do not re-render
+        signature.current = next; // an unchanged transcript is not re-rendered
+        // First load: all history, drawn still. Later: only entries past the old count strike;
+        // a reply that grows in place (streaming) keeps its index and never re-strikes.
+        setStrikeFrom(count.current || transcript.messages.length);
+        count.current = transcript.messages.length;
         setMessages(transcript.messages);
       }
     } catch (err) {
       await fail(err);
+    } finally {
+      setLoaded(true);
     }
-  }, [pairing, id, fail]);
+  }, [pairing, id, fail, clear]);
 
   usePoll(refresh, 2000, !!pairing && !!id);
+
+  const pull = useCallback(async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  }, [refresh]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -75,9 +86,11 @@ export default function TaskScreen() {
       await sendMessage(pairing, id, text);
       setDraft('');
       pinned.current = true;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       await refresh();
     } catch (err) {
-      await fail(err);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      await fail(err); // the draft stays, so nothing typed is lost
     } finally {
       setSending(false);
     }
@@ -87,6 +100,7 @@ export default function TaskScreen() {
     if (!pairing || !id) return;
     try {
       await interruptTask(pairing, id);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       await refresh();
     } catch (err) {
       await fail(err);
@@ -98,6 +112,9 @@ export default function TaskScreen() {
     pinned.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
   };
 
+  const status = error ? 'fault' : running ? 'live' : 'idle';
+  const data = running ? [...messages, WORKING] : messages;
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: palette.ground }}
@@ -107,39 +124,46 @@ export default function TaskScreen() {
       <Stack.Screen
         options={{
           title,
-          headerRight: () =>
-            running && host === 'NovaDesk' ? (
-              <Pressable accessibilityRole="button" onPress={stop} style={styles.headerButton}>
-                <Text style={[styles.headerButtonText, { color: palette.proof }]}>Stop</Text>
-              </Pressable>
-            ) : null,
+          headerRight: () => (
+            <View style={styles.headerRight}>
+              {running && host === 'NovaDesk' ? <HeaderButton label="Stop" tone="proof" onPress={stop} /> : null}
+              <HeaderButton label="Settings" onPress={() => router.push('/settings')} />
+            </View>
+          ),
         }}
       />
-      <ScrollView
-        ref={scroller}
-        style={{ flex: 1 }}
+      <View style={[styles.statusRow, { borderColor: palette.line }]} accessibilityLiveRegion="polite">
+        <LiveDot state={status} />
+        <Text style={[type.meta, { color: error ? palette.proof : palette.muted, flex: 1 }]} numberOfLines={1}>
+          {error ? `${error} Retrying…` : running ? 'Nova is working' : `${host ?? 'Host'} · ${messages.length} messages`}
+        </Text>
+      </View>
+      <FlatList
+        ref={list}
+        data={data}
+        keyExtractor={(_, index) => String(index)}
+        renderItem={({ item, index }) => <Bubble message={item} strike={index >= strikeFrom} />}
         contentContainerStyle={styles.log}
         onScroll={onScroll}
         scrollEventThrottle={100}
         onContentSizeChange={() => {
-          if (pinned.current) scroller.current?.scrollToEnd({ animated: true });
+          if (pinned.current) list.current?.scrollToEnd({ animated: true });
         }}
-      >
-        {messages.length === 0 && !error ? (
-          <Text style={[styles.empty, { color: palette.muted }]}>Send Nova a message to begin.</Text>
-        ) : null}
-        {messages.map((message, index) => (
-          <Bubble key={index} message={message} />
-        ))}
-        {running ? <Bubble message={{ role: 'notice', text: 'Nova is working…' }} /> : null}
-        {error ? <Text style={[styles.error, { color: palette.proof }]}>{error}</Text> : null}
-      </ScrollView>
-      <View
-        style={[
-          styles.composer,
-          { borderColor: palette.line, backgroundColor: palette.ground, paddingBottom: insets.bottom + 8 },
-        ]}
-      >
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pull} tintColor={palette.accent} colors={[palette.accent]} />}
+        ListEmptyComponent={
+          loaded && !error ? (
+            <View style={styles.empty}>
+              <Text style={[type.title, { color: palette.accent }]}>Nothing struck yet.</Text>
+              <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>
+                Send Nova a message to begin. Replies appear here as they are written.
+              </Text>
+            </View>
+          ) : undefined
+        }
+        initialNumToRender={20}
+        windowSize={11}
+      />
+      <View style={[styles.composer, { borderColor: palette.line, paddingBottom: insets.bottom + 8 }]}>
         <TextInput
           value={draft}
           onChangeText={setDraft}
@@ -147,15 +171,24 @@ export default function TaskScreen() {
           placeholderTextColor={palette.muted}
           multiline
           accessibilityLabel="Message"
-          style={[styles.input, { color: palette.ink, borderColor: palette.line }]}
+          style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
         />
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Send"
+          accessibilityState={{ disabled: sending || !draft.trim(), busy: sending }}
           disabled={sending || !draft.trim()}
           onPress={send}
-          style={[styles.send, { backgroundColor: palette.accent, opacity: sending || !draft.trim() ? 0.5 : 1 }]}
+          style={({ pressed }) => [
+            styles.send,
+            sending || draft.trim()
+              ? { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }
+              : { borderWidth: 1, borderColor: palette.line }, // an empty die until there is text
+          ]}
         >
-          <Text style={[styles.sendText, { color: palette.ground }]}>Send</Text>
+          <Text style={[styles.sendText, { color: sending || draft.trim() ? palette.ground : palette.muted }]}>
+            {sending ? '…' : 'Send'}
+          </Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -163,13 +196,12 @@ export default function TaskScreen() {
 }
 
 const styles = StyleSheet.create({
-  log: { padding: 16, gap: 12 },
-  empty: { fontFamily: mono, textAlign: 'center', marginTop: 48 },
-  error: { fontFamily: mono, fontSize: 13 },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  log: { padding: 16, gap: 12, flexGrow: 1 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 80 },
   composer: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 2, alignItems: 'flex-end' },
-  input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: mono, minHeight: 44, maxHeight: 160 },
-  send: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
-  sendText: { fontFamily: mono, fontWeight: '600' },
-  headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  headerButtonText: { fontFamily: mono },
+  input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
+  send: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' },
+  sendText: { fontFamily: fonts.monoBold, fontSize: 14 },
 });

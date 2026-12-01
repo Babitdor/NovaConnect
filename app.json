@@ -47,6 +47,20 @@
             "usesCleartextTraffic": true
           }
         }
+      ],
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#FAD9B6",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#030E3E"
+          }
+        }
       ]
     ],
     "experiments": {

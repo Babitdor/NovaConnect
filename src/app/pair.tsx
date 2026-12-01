@@ -1,11 +1,12 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { BarcodeScanningResult } from 'expo-camera';
+import * as Haptics from 'expo-haptics';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,15 +14,16 @@ import {
   View,
 } from 'react-native';
 
+import { Button, Chip, DieHeader, Plate } from '../components/ui';
 import { initialize } from '../lib/api';
 import { parsePairingLink } from '../lib/pairing';
 import { useSession } from '../lib/session';
-import { mono, usePalette } from '../lib/theme';
+import { fonts, type, usePalette } from '../lib/theme';
 
 /**
- * Pair by scanning the QR code `/remote start mobile` prints (or NovaDesk shows),
- * or by pasting the pairing link. The link is checked against the host before
- * it is saved, so a typo never leaves the phone "paired" to nothing.
+ * Pair by scanning the QR code `/remote start mobile` prints (or NovaDesk
+ * shows), or by pasting the pairing link. The host is asked before the
+ * pairing is saved, so a typo never leaves the phone "paired" to nothing.
  */
 export default function Pair() {
   const palette = usePalette();
@@ -39,17 +41,20 @@ export default function Pair() {
       const pairing = parsePairingLink(raw);
       if (!pairing) {
         setStatus('That is not a NovaConnect pairing link. It looks like http://…/#token=…');
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
         handled.current = false;
         return;
       }
       setBusy(true);
-      setStatus('Connecting…');
+      setStatus('');
       try {
         await initialize(pairing);
         await pair(pairing);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         router.replace('/');
       } catch (err) {
         setStatus((err as Error).message);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
         handled.current = false;
       } finally {
         setBusy(false);
@@ -67,44 +72,51 @@ export default function Pair() {
     [connect],
   );
 
+  const blocked = permission && !permission.granted && !permission.canAskAgain;
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: palette.ground }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={[styles.plate, { backgroundColor: palette.panel, borderColor: palette.line }]}>
-          <Text style={[styles.chip, { color: palette.accent, borderColor: palette.accent }]}>PAIRING</Text>
-          <Text style={[styles.heading, { color: palette.accent }]}>Strike a connection.</Text>
-          <Text style={[styles.body, { color: palette.muted }]}>
-            In NovaCode run /remote start mobile, or in NovaDesk open Settings → Connections → Phone, then
-            scan the QR code. Your phone must be on the same Wi-Fi.
+        <DieHeader die="00" title="Pairing" caption="One code pairs this phone with one host." />
+        <Plate>
+          <Chip label="Local network" />
+          <Text style={[type.headline, { color: palette.accent }]}>Strike a connection.</Text>
+          <Text style={[type.small, { color: palette.muted }]}>
+            In NovaCode run /remote start mobile. In NovaDesk open Settings → Connections → Phone.
+            Then scan the code. Your phone must be on the same Wi-Fi.
           </Text>
 
           {permission?.granted ? (
-            focused && (
-              <View style={[styles.camera, { borderColor: palette.accent }]}>
-                <CameraView
-                  style={StyleSheet.absoluteFill}
-                  facing="back"
-                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                  onBarcodeScanned={busy ? undefined : onScan}
-                />
+            focused ? (
+              <View style={styles.mount}>
+                <View style={[styles.camera, { backgroundColor: palette.screen }]}>
+                  <CameraView
+                    style={StyleSheet.absoluteFill}
+                    facing="back"
+                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    onBarcodeScanned={busy ? undefined : onScan}
+                  />
+                </View>
+                {(['tl', 'tr', 'bl', 'br'] as const).map((corner) => (
+                  <View key={corner} style={[styles.corner, styles[corner], { borderColor: palette.accent }]} />
+                ))}
+                <Text style={[type.chip, styles.caption, { color: palette.accent }]}>
+                  {busy ? 'CONNECTING…' : 'POINT AT THE QR CODE'}
+                </Text>
               </View>
-            )
+            ) : null
+          ) : blocked ? (
+            <Button label="Allow the camera in Settings" kind="ghost" onPress={() => Linking.openSettings()} />
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={requestPermission}
-              style={[styles.button, { backgroundColor: palette.accent }]}
-            >
-              <Text style={[styles.buttonText, { color: palette.ground }]}>
-                {permission && !permission.canAskAgain ? 'Camera blocked: allow it in Settings' : 'Scan the QR code'}
-              </Text>
-            </Pressable>
+            <Button label="Scan the QR code" onPress={requestPermission} />
           )}
+        </Plate>
 
-          <Text style={[styles.label, { color: palette.muted }]}>Or paste the pairing link</Text>
+        <Plate index={1}>
+          <Text style={[type.chip, { color: palette.accent }]}>OR PASTE THE PAIRING LINK</Text>
           <TextInput
             value={link}
             onChangeText={setLink}
@@ -113,39 +125,35 @@ export default function Pair() {
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
+            keyboardType="url"
+            returnKeyType="go"
             accessibilityLabel="Pairing link"
             style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.ground }]}
             onSubmitEditing={() => connect(link)}
           />
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || !link.trim()}
-            onPress={() => connect(link)}
-            style={[styles.button, { backgroundColor: palette.accent, opacity: busy || !link.trim() ? 0.5 : 1 }]}
-          >
-            <Text style={[styles.buttonText, { color: palette.ground }]}>Pair</Text>
-          </Pressable>
-          {status ? (
-            <Text accessibilityRole="alert" style={[styles.status, { color: palette.proof }]}>
-              {status}
-            </Text>
-          ) : null}
-        </View>
+          <Button label="Pair" busy={busy} disabled={!link.trim()} onPress={() => connect(link)} />
+        </Plate>
+
+        {status ? (
+          <Text accessibilityRole="alert" style={[type.small, { color: palette.proof }]}>
+            {status}
+          </Text>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
+const CORNER = 22;
 const styles = StyleSheet.create({
-  content: { padding: 16, flexGrow: 1, justifyContent: 'center' },
-  plate: { borderWidth: 2, padding: 18, gap: 12 },
-  chip: { alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 6, fontFamily: mono, fontSize: 11, letterSpacing: 1 },
-  heading: { fontSize: 32, lineHeight: 36 },
-  body: { fontFamily: mono, fontSize: 14, lineHeight: 21 },
-  camera: { height: 260, borderWidth: 2, overflow: 'hidden' },
-  label: { fontFamily: mono, fontSize: 13, marginTop: 8 },
-  input: { borderWidth: 1, padding: 12, fontFamily: mono, minHeight: 44 },
-  button: { minHeight: 44, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' },
-  buttonText: { fontFamily: mono, fontWeight: '600' },
-  status: { fontFamily: mono, fontSize: 13 },
+  content: { padding: 16, gap: 16 },
+  mount: { padding: 8 },
+  camera: { height: 280, overflow: 'hidden' },
+  corner: { position: 'absolute', width: CORNER, height: CORNER },
+  tl: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
+  tr: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },
+  bl: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
+  br: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
+  caption: { textAlign: 'center', marginTop: 10 },
+  input: { borderWidth: 1, padding: 12, fontFamily: fonts.mono, fontSize: 14, minHeight: 44 },
 });

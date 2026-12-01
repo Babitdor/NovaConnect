@@ -1,54 +1,143 @@
+import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { mono, usePalette } from '../lib/theme';
+import { fonts, type, usePalette } from '../lib/theme';
 
 /**
- * Minimal Markdown, as on the web page: fenced code, inline code, paragraphs.
- * Plain text nodes only; nothing from the host is ever interpreted as markup
- * or links that run anything.
+ * The Markdown Nova writes, read on a phone: headings (engraved serif), lists,
+ * fenced code, inline code and bold. Everything is a plain text node; nothing
+ * from the host is interpreted as markup or as a link that runs anything.
  */
-export function Markdown({ text }: { text?: string }) {
+
+type Block =
+  | { kind: 'code'; text: string; lang: string }
+  | { kind: 'heading'; text: string; level: number }
+  | { kind: 'item'; text: string; marker: string; depth: number }
+  | { kind: 'para'; text: string };
+
+export function parseBlocks(source: string): Block[] {
+  const blocks: Block[] = [];
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  let para: string[] = [];
+  const flush = () => {
+    if (para.join('').trim()) blocks.push({ kind: 'para', text: para.join('\n').trim() });
+    para = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)/);
+    if (fence) {
+      flush();
+      const body: string[] = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) body.push(lines[i]);
+      blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[2] });
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      flush();
+      blocks.push({ kind: 'heading', text: heading[2].trim(), level: heading[1].length });
+      continue;
+    }
+    const item = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    if (item) {
+      flush();
+      blocks.push({ kind: 'item', text: item[3], marker: item[2], depth: Math.min(Math.floor(item[1].length / 2), 3) });
+      continue;
+    }
+    if (!line.trim()) flush();
+    else para.push(line);
+  }
+  flush();
+  return blocks;
+}
+
+function Inline({ text, color }: { text: string; color: string }) {
   const palette = usePalette();
-  const parts = String(text ?? '').split(/```[^\n]*\n?/);
   return (
-    <View>
-      {parts.map((part, index) => {
-        if (index % 2) {
+    <>
+      {text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((bit, i) => {
+        if (bit.startsWith('`') && bit.endsWith('`') && bit.length > 2) {
           return (
-            <View
-              key={index}
-              style={[styles.pre, { backgroundColor: palette.ground, borderColor: palette.line }]}
-            >
-              <Text selectable style={[styles.code, { color: palette.ink }]}>
-                {part.replace(/\n$/, '')}
-              </Text>
-            </View>
+            <Text key={i} style={[styles.inline, { color, backgroundColor: palette.ground }]}>
+              {bit.slice(1, -1)}
+            </Text>
           );
         }
-        return part
-          .split(/\n{2,}/)
-          .filter((para) => para.trim())
-          .map((para, i) => (
-            <Text key={`${index}-${i}`} selectable style={[styles.para, { color: palette.ink }]}>
-              {para.split(/(`[^`\n]+`)/).map((bit, j) =>
-                j % 2 ? (
-                  <Text key={j} style={[styles.inline, { backgroundColor: palette.ground }]}>
-                    {bit.slice(1, -1)}
-                  </Text>
-                ) : (
-                  bit
-                ),
-              )}
+        if (bit.startsWith('**') && bit.endsWith('**') && bit.length > 4) {
+          return (
+            <Text key={i} style={{ fontFamily: fonts.monoBold }}>
+              {bit.slice(2, -2)}
             </Text>
-          ));
+          );
+        }
+        return <Fragment key={i}>{bit}</Fragment>;
+      })}
+    </>
+  );
+}
+
+export function Markdown({ text, color }: { text?: string; color?: string }) {
+  const palette = usePalette();
+  const ink = color ?? palette.ink;
+  return (
+    <View style={styles.doc}>
+      {parseBlocks(String(text ?? '')).map((block, i) => {
+        switch (block.kind) {
+          case 'code':
+            return (
+              <View key={i} style={[styles.pre, { backgroundColor: palette.screen, borderColor: palette.line }]}>
+                {block.lang ? (
+                  <Text style={[type.chip, styles.lang, { color: palette.accent }]}>{block.lang.toUpperCase()}</Text>
+                ) : null}
+                <Text selectable style={[styles.code, { color: palette.ink }]}>
+                  {block.text}
+                </Text>
+              </View>
+            );
+          case 'heading':
+            return (
+              <Text
+                key={i}
+                accessibilityRole="header"
+                style={[
+                  block.level <= 2 ? type.title : styles.h3,
+                  { color: block.level <= 2 ? palette.accent : ink },
+                ]}
+              >
+                {block.text}
+              </Text>
+            );
+          case 'item':
+            return (
+              <View key={i} style={[styles.item, { paddingLeft: block.depth * 14 }]}>
+                <Text style={[type.body, { color: palette.accent }]}>
+                  {/^\d/.test(block.marker) ? block.marker : '—'}
+                </Text>
+                <Text selectable style={[type.body, styles.flex, { color: ink }]}>
+                  <Inline text={block.text} color={ink} />
+                </Text>
+              </View>
+            );
+          default:
+            return (
+              <Text key={i} selectable style={[type.body, { color: ink }]}>
+                <Inline text={block.text} color={ink} />
+              </Text>
+            );
+        }
       })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  para: { fontFamily: mono, fontSize: 15, lineHeight: 23, marginVertical: 4 },
-  inline: { fontFamily: mono, fontSize: 14 },
-  pre: { borderWidth: 1, padding: 10, marginVertical: 6 },
-  code: { fontFamily: mono, fontSize: 13, lineHeight: 19 },
+  doc: { gap: 8 },
+  h3: { fontFamily: fonts.monoBold, fontSize: 15, lineHeight: 22 },
+  inline: { fontFamily: fonts.mono, fontSize: 14 },
+  pre: { borderWidth: 1, padding: 10, gap: 4 },
+  lang: { opacity: 0.9 },
+  code: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 },
+  item: { flexDirection: 'row', gap: 8 },
+  flex: { flex: 1 },
 });
