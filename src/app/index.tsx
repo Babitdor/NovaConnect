@@ -18,14 +18,14 @@ type Step = 'pairing' | 'host' | 'session';
  */
 export default function Start() {
   const palette = usePalette();
-  const { ready, pairing, setHost, unpair } = useSession();
+  const { ready, computer, computers, setHost, forget } = useSession();
   const [done, setDone] = useState<Step[]>([]);
   const [fault, setFault] = useState('');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!ready) return;
-    if (!pairing) {
+    if (!computer) {
       router.replace('/pair');
       return;
     }
@@ -34,12 +34,12 @@ export default function Start() {
       setFault('');
       setDone(['pairing']);
       try {
-        const host = await initialize(pairing);
+        const host = await initialize(computer);
         if (cancelled) return;
         setHost(host);
         setDone(['pairing', 'host']);
         if (host === 'NovaCode CLI') {
-          const listing = await listTasks(pairing);
+          const listing = await listTasks(computer);
           if (cancelled) return;
           setDone(['pairing', 'host', 'session']);
           if (listing.tasks.length === 1) {
@@ -51,8 +51,8 @@ export default function Start() {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof Unpaired) {
-          await unpair();
-          router.replace({ pathname: '/pair', params: { reason: err.message } });
+          await forget(computer.id);
+          router.replace({ pathname: computers.length > 1 ? '/settings' : '/pair', params: { reason: err.message } });
         } else {
           setFault((err as Error).message);
         }
@@ -61,13 +61,15 @@ export default function Start() {
     return () => {
       cancelled = true;
     };
-  }, [ready, pairing, attempt, setHost, unpair]);
+    // Re-run only when another computer is opened, not when its saved details change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, computer?.id, attempt]);
 
   const state = (step: Step): Milestone['state'] =>
     done.includes(step) ? 'done' : fault && !done.includes(step) ? 'fault' : 'pending';
   const milestones: Milestone[] = [
-    { label: ready ? (pairing ? 'Pairing found' : 'No pairing yet') : 'Reading pairing', state: state('pairing') },
-    { label: pairing ? `Host ${pairing.base.replace(/^https?:\/\//, '')}` : 'Host', state: state('host') },
+    { label: ready ? (computer ? 'Pairing found' : 'No pairing yet') : 'Reading pairing', state: state('pairing') },
+    { label: computer ? `${computer.kind === 'relay' ? 'Relay' : 'Host'} ${computer.name}` : 'Host', state: state('host') },
     { label: 'Session', state: state('session') },
   ];
 
@@ -77,7 +79,7 @@ export default function Start() {
       {fault ? (
         <View style={styles.actions}>
           <Button label="Try again" onPress={() => setAttempt((n) => n + 1)} />
-          <Button label="Pair again" kind="ghost" onPress={() => router.push('/pair')} />
+          <Button label="Computers" kind="ghost" onPress={() => router.push('/settings')} />
         </View>
       ) : null}
     </View>

@@ -1,0 +1,21 @@
+{
+  // NovaConnect relay. Deploy with `npx wrangler deploy` (see ../docs/relay.md).
+  // Everything here fits Cloudflare's free plan: SQLite-backed Durable Objects and
+  // WebSocket hibernation, so idle phones and computers cost nothing.
+  "name": "novaconnect-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Per-IP limit on new connections (hellos and pairings). Free on every plan.
+  "ratelimits": [{ "name": "CONNECT_LIMITER", "namespace_id": "4701", "simple": { "limit": 30, "period": 60 } }],
+  // To serve it from your own domain, add: "routes": [{ "pattern": "relay.example.com", "custom_domain": true }]
+  "observability": { "enabled": false },
+  // `npm run dev`: the same relay with a looser limit, so the live tests can open many sockets.
+  "env": {
+    "dev": {
+      "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+      "ratelimits": [{ "name": "CONNECT_LIMITER", "namespace_id": "4702", "simple": { "limit": 1000, "period": 60 } }]
+    }
+  }
+}

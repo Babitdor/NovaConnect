@@ -1,63 +1,124 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { Host } from './api';
-import type { Pairing } from './pairing';
+import type { Computer, Host } from './api';
+import { newId } from './crypto';
+import { getIdentity } from './identity';
+import { dropConnection } from './relay';
+import type { Identity } from './relay';
 import { deleteItem, getItem, setItem } from './storage';
 
-const BASE_KEY = 'novaconnect.base';
-const TOKEN_KEY = 'novaconnect.token';
+const LIST_KEY = 'novaconnect.computers';
+const CURRENT_KEY = 'novaconnect.current';
+const itemKey = (id: string) => `novaconnect.computer.${id}`;
+// The single pairing kept before saved computers existed.
+const OLD_BASE = 'novaconnect.base';
+const OLD_TOKEN = 'novaconnect.token';
 
 type Session = {
   ready: boolean;
-  pairing: Pairing | null;
+  computers: Computer[];
+  /** The computer the screens talk to. */
+  computer: Computer | null;
   host: Host | null;
+  /** This phone's relay identity (null until loaded). */
+  identity: Identity | null;
   setHost: (host: Host) => void;
-  pair: (pairing: Pairing) => Promise<void>;
-  unpair: () => Promise<void>;
+  select: (id: string) => Promise<void>;
+  add: (computer: Computer) => Promise<void>;
+  /** Removes a saved computer; over the relay the phone also unpairs itself there. */
+  forget: (id: string) => Promise<void>;
 };
 
 const SessionContext = createContext<Session | null>(null);
 
-/** The pairing (host and token), kept in the platform keychain / keystore (see storage). */
+/**
+ * Saved computers, each in its own keychain / keystore entry (see storage),
+ * and which one is open. Relay computers share this phone's one identity.
+ */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [pairing, setPairing] = useState<Pairing | null>(null);
-  const [host, setHost] = useState<Host | null>(null);
+  const [computers, setComputers] = useState<Computer[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [identity, setIdentity] = useState<Identity | null>(null);
+
+  const save = useCallback(async (list: Computer[]) => {
+    await Promise.all(list.map((computer) => setItem(itemKey(computer.id), JSON.stringify(computer))));
+    await setItem(LIST_KEY, JSON.stringify(list.map((computer) => computer.id)));
+  }, []);
 
   useEffect(() => {
     (async () => {
       try {
-        const [base, token] = await Promise.all([
-          getItem(BASE_KEY),
-          getItem(TOKEN_KEY),
-        ]);
-        if (base && token) setPairing({ base, token });
+        setIdentity(await getIdentity());
+        const ids: string[] = JSON.parse((await getItem(LIST_KEY)) ?? '[]');
+        const loaded = (await Promise.all(ids.map((id) => getItem(itemKey(id)))))
+          .filter((raw): raw is string => !!raw)
+          .map((raw) => JSON.parse(raw) as Computer);
+        const [base, token] = await Promise.all([getItem(OLD_BASE), getItem(OLD_TOKEN)]);
+        if (base && token) {
+          loaded.push({ kind: 'local', id: `local-${newId()}`, name: base.replace(/^https?:\/\//, ''), base, token });
+          await save(loaded);
+          await Promise.all([deleteItem(OLD_BASE), deleteItem(OLD_TOKEN)]);
+        }
+        setComputers(loaded);
+        const current = await getItem(CURRENT_KEY);
+        setCurrentId(loaded.some((c) => c.id === current) ? current : (loaded[0]?.id ?? null));
       } finally {
         setReady(true);
       }
     })();
+  }, [save]);
+
+  const computer = computers.find((c) => c.id === currentId) ?? null;
+
+  const select = useCallback(async (id: string) => {
+    await setItem(CURRENT_KEY, id);
+    setCurrentId(id);
   }, []);
 
-  const pair = useCallback(async (next: Pairing) => {
-    await setItem(BASE_KEY, next.base);
-    await setItem(TOKEN_KEY, next.token);
-    setHost(null);
-    setPairing(next);
-  }, []);
+  const add = useCallback(
+    async (next: Computer) => {
+      // Pairing the same computer again replaces its entry.
+      const list = [...computers.filter((c) => c.id !== next.id), next];
+      await save(list);
+      setComputers(list);
+      await select(next.id);
+    },
+    [computers, save, select],
+  );
 
-  const unpair = useCallback(async () => {
-    await Promise.all([
-      deleteItem(BASE_KEY),
-      deleteItem(TOKEN_KEY),
-    ]);
-    setHost(null);
-    setPairing(null);
-  }, []);
+  const forget = useCallback(
+    async (id: string) => {
+      const gone = computers.find((c) => c.id === id);
+      const list = computers.filter((c) => c.id !== id);
+      await save(list);
+      await deleteItem(itemKey(id));
+      setComputers(list);
+      if (currentId === id) {
+        const next = list[0]?.id ?? null;
+        if (next) await setItem(CURRENT_KEY, next);
+        else await deleteItem(CURRENT_KEY);
+        setCurrentId(next);
+      }
+      if (gone?.kind === 'relay') await dropConnection(gone, await getIdentity(), true);
+    },
+    [computers, currentId, save],
+  );
+
+  const setHost = useCallback(
+    (host: Host) => {
+      if (!computer || computer.host === host) return;
+      const list = computers.map((c) => (c.id === computer.id ? { ...c, host } : c));
+      setComputers(list);
+      save(list).catch(() => {});
+    },
+    [computer, computers, save],
+  );
 
   const value = useMemo(
-    () => ({ ready, pairing, host, setHost, pair, unpair }),
-    [ready, pairing, host, pair, unpair],
+    () => ({ ready, computers, computer, host: computer?.host ?? null, identity, setHost, select, add, forget }),
+    [ready, computers, computer, identity, setHost, select, add, forget],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

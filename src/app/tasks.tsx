@@ -14,7 +14,7 @@ import { usePoll } from '../lib/usePoll';
 /** NovaDesk's tasks (a NovaCode CLI host has one session and opens it directly). */
 export default function Tasks() {
   const palette = usePalette();
-  const { pairing, host } = useSession();
+  const { computer, host } = useSession();
   const { error, fail, clear } = useHostError();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [live, setLive] = useState<string | null>(null);
@@ -25,9 +25,9 @@ export default function Tasks() {
   const [settled, setSettled] = useState(false);
 
   const load = useCallback(async () => {
-    if (!pairing) return;
+    if (!computer) return;
     try {
-      const listing = await listTasks(pairing);
+      const listing = await listTasks(computer);
       setTasks(listing.tasks ?? []);
       setLive(listing.liveTaskId ?? null);
       setTimeout(() => setSettled(true), 0);
@@ -37,9 +37,9 @@ export default function Tasks() {
     } finally {
       setLoaded(true);
     }
-  }, [pairing, fail, clear]);
+  }, [computer, fail, clear]);
 
-  usePoll(load, 4000, !!pairing);
+  usePoll(load, 4000, !!computer);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -48,17 +48,17 @@ export default function Tasks() {
   }, [load]);
 
   const add = useCallback(async () => {
-    if (!pairing) return;
+    if (!computer) return;
     setCreating(true);
     try {
-      const task = await createTask(pairing, 'From phone');
+      const task = await createTask(computer, 'From phone');
       router.push({ pathname: '/task/[id]', params: { id: task.taskId, title: 'From phone' } });
     } catch (err) {
       await fail(err);
     } finally {
       setCreating(false);
     }
-  }, [pairing, fail]);
+  }, [computer, fail]);
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.ground }}>
@@ -78,7 +78,7 @@ export default function Tasks() {
             <DieHeader
               die="01"
               title="Tasks"
-              caption={`${tasks.length} on ${pairing?.base.replace(/^https?:\/\//, '') ?? 'this host'}`}
+              caption={`${tasks.length} on ${computer?.name ?? 'this host'}`}
             />
             {host === 'NovaDesk' ? <Button label="New task" kind="ghost" busy={creating} onPress={add} /> : null}
             <Rule />
