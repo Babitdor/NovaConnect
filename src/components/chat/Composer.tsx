@@ -11,7 +11,7 @@ import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Command } from '../../lib/api';
@@ -56,6 +56,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const [menu, setMenu] = useState(false);
   const [deskMode, setDeskMode] = useState<'steer' | 'queue'>('steer');
   const [note, setNote] = useState('');
+  const [palette_, setPaletteOpen] = useState(false);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recording = useAudioRecorderState(recorder);
   const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
@@ -151,6 +152,16 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
 
       {!draft && !running && shortcuts.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          {commands.length ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`All ${commands.length} commands`}
+              onPress={() => setPaletteOpen(true)}
+              style={[styles.chip, { borderColor: palette.accent, backgroundColor: palette.accent }]}
+            >
+              <Text style={[type.chip, { color: palette.ground }]}>⌘ ALL</Text>
+            </Pressable>
+          ) : null}
           {shortcuts.map((shortcut) => (
             <Pressable
               key={shortcut}
@@ -282,7 +293,62 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           )}
         </View>
       )}
+      <CommandPalette open={palette_} commands={commands} onClose={() => setPaletteOpen(false)} onChoose={(command) => setDraft(`/${command} `)} />
     </View>
+  );
+}
+
+/** Every command and skill the computer offers, searchable; choosing one starts the message with it. */
+function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; commands: Command[]; onClose: () => void; onChoose: (command: string) => void }) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/^\//, '');
+    if (!q) return commands;
+    return commands.filter((c) => c.command.toLowerCase().includes(q) || c.description.toLowerCase().includes(q));
+  }, [commands, query]);
+  const close = () => {
+    setQuery('');
+    onClose();
+  };
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
+      <Pressable accessibilityLabel="Close" onPress={close} style={[StyleSheet.absoluteFill, styles.scrim]} />
+      <View style={[styles.palette, { paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.accent }]}>
+        <Text style={[type.title, { color: palette.ink }]}>Commands</Text>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={`Search ${commands.length} commands and skills`}
+          placeholderTextColor={palette.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel="Search commands"
+          style={[styles.input, styles.search, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
+        />
+        <FlatList
+          data={shown}
+          keyExtractor={(c) => c.command}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<Text style={[type.meta, { color: palette.muted }]}>No command matches.</Text>}
+          renderItem={({ item }) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`/${item.command}: ${item.description}`}
+              onPress={() => {
+                close();
+                onChoose(item.command);
+              }}
+              style={({ pressed }) => [styles.paletteRow, { borderColor: palette.line, opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Text style={[type.small, { color: palette.accent, fontFamily: fonts.monoBold }]}>/{item.command}</Text>
+              <Text numberOfLines={2} style={[type.meta, { color: palette.muted }]}>{item.description}</Text>
+            </Pressable>
+          )}
+        />
+      </View>
+    </Modal>
   );
 }
 
@@ -322,4 +388,8 @@ const styles = StyleSheet.create({
   input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
   send: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' },
   sendText: { fontFamily: fonts.monoBold, fontSize: 14 },
+  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
+  palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 2, paddingHorizontal: 16, paddingTop: 14, gap: 10 },
+  search: { flex: 0 },
+  paletteRow: { borderBottomWidth: 1, minHeight: 52, paddingVertical: 8, justifyContent: 'center', gap: 2 },
 });

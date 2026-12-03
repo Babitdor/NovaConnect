@@ -191,3 +191,31 @@ export function toolRunSummary(tools: ToolItem[]): { running: boolean; failed: n
     : `${done} done${failed ? ` · ${failed} failed` : ''}`;
   return { running: !!running, failed, text, seconds };
 }
+
+export type SubagentItem = Extract<Item, { kind: 'subagent' }>;
+
+/** What a session is doing besides talking: its subagents, its plan and the tools running now. */
+export function activityOf(items: Item[]) {
+  const subagents = items.filter((item): item is SubagentItem => item.kind === 'subagent');
+  const plan = [...items].reverse().find((item) => item.kind === 'todos') as Extract<Item, { kind: 'todos' }> | undefined;
+  const todos = plan?.todos ?? [];
+  return {
+    subagents: [...subagents].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running')),
+    agentsRunning: subagents.filter((s) => s.status === 'running').length,
+    plan: plan ?? null,
+    planDone: todos.filter((t) => t.status === 'completed').length,
+    planTotal: todos.length,
+    tools: items.filter((item): item is ToolItem => item.kind === 'tool' && !!item.running),
+  };
+}
+
+/** The strip's one line, e.g. "2 agents running · plan 3/7 · 1 job". */
+export function activityLine(activity: ReturnType<typeof activityOf>, jobs: number): string {
+  const parts = [];
+  if (activity.agentsRunning) parts.push(`${activity.agentsRunning} ${activity.agentsRunning === 1 ? 'agent' : 'agents'} running`);
+  else if (activity.subagents.length) parts.push(`${activity.subagents.length} ${activity.subagents.length === 1 ? 'agent' : 'agents'}`);
+  if (activity.planTotal) parts.push(`plan ${activity.planDone}/${activity.planTotal}`);
+  if (activity.tools.length) parts.push(`${activity.tools.length} ${activity.tools.length === 1 ? 'tool' : 'tools'}`);
+  if (jobs) parts.push(`${jobs} ${jobs === 1 ? 'job' : 'jobs'}`);
+  return parts.join(' · ') || 'nothing running';
+}

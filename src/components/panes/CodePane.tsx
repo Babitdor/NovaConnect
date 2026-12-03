@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listTasks } from '../../lib/api';
@@ -19,19 +20,36 @@ export function CodePane({ computers }: { computers: Computer[] }) {
   const { fail } = useHostError();
   const [sessions, setSessions] = useState<Task[]>([]);
   const [session, setSession] = useState('cli');
+  const [jobs, setJobs] = useState(0);
+  // The revision each session was last seen at: a session that moved on since shows a dot.
+  const [seen, setSeen] = useState<Record<string, number>>({});
+  const approvalsBefore = useRef(0);
   // Another computer starts from its main session.
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
     setSessions([]);
     setSession('cli');
+    setSeen({});
+    setJobs(0);
   }
 
   const load = useCallback(async () => {
     if (!computer) return;
     try {
       const listing = await listTasks(computer);
-      setSessions(listing.tasks ?? []);
+      const tasks = listing.tasks ?? [];
+      setSessions(tasks);
+      setJobs(listing.jobs ?? 0);
+      setSeen((old) => {
+        const next = { ...old };
+        for (const t of tasks) if (next[t.id] === undefined || t.id === session) next[t.id] = t.rev ?? 0;
+        return next;
+      });
+      // An approval waiting in another session is felt, not just seen.
+      const elsewhere = tasks.filter((t) => t.id !== session).reduce((sum, t) => sum + (t.approvals ?? 0), 0);
+      if (elsewhere > approvalsBefore.current) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      approvalsBefore.current = elsewhere;
       // A closed session falls back to the main one.
       if (!listing.tasks?.some((t) => t.id === session)) setSession(listing.tasks?.[0]?.id ?? 'cli');
     } catch {
@@ -58,19 +76,29 @@ export function CodePane({ computers }: { computers: Computer[] }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.sessions, { borderColor: palette.line }]} contentContainerStyle={styles.sessionRow}>
           {sessions.map((task) => {
             const on = task.id === session;
+            const waiting = task.approvals ?? 0;
+            const unread = !on && (task.rev ?? 0) > (seen[task.id] ?? Infinity);
             return (
               <Pressable
                 key={task.id}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
-                accessibilityLabel={`${task.title}${task.state === 'running' ? ', working' : ''}`}
-                onPress={() => setSession(task.id)}
+                accessibilityLabel={`${task.title}${task.state === 'running' ? ', working' : ''}${waiting ? `, ${waiting} waiting for approval` : unread ? ', new activity' : ''}`}
+                onPress={() => {
+                  setSession(task.id);
+                  setSeen((old) => ({ ...old, [task.id]: task.rev ?? 0 }));
+                }}
                 style={[styles.session, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
               >
                 {task.state === 'running' ? <View style={[styles.dot, { backgroundColor: on ? palette.ground : palette.live }]} /> : null}
                 <Text numberOfLines={1} style={[type.chip, { color: on ? palette.ground : palette.ink }]}>
                   {(task.main ? 'main' : task.title || 'session').toUpperCase()}
                 </Text>
+                {waiting ? (
+                  <Text style={[type.chip, styles.badge, { color: palette.ground, backgroundColor: palette.proof }]}>{`! ${waiting}`}</Text>
+                ) : unread ? (
+                  <View style={[styles.unread, { backgroundColor: on ? palette.ground : palette.accent }]} />
+                ) : null}
               </Pressable>
             );
           })}
@@ -82,6 +110,7 @@ export function CodePane({ computers }: { computers: Computer[] }) {
         taskId={session}
         host="code"
         onError={fail}
+        jobs={jobs}
         empty={{ title: 'Nothing struck yet.', body: 'Message Nova, type / for commands, or attach a photo. Replies, tools and thinking appear here as they happen.' }}
       />
     </View>
@@ -95,4 +124,6 @@ const styles = StyleSheet.create({
   sessionRow: { gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
   session: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, minHeight: 36, paddingHorizontal: 12, maxWidth: 200 },
   dot: { width: 6, height: 6 },
+  unread: { width: 7, height: 7, borderRadius: 4 },
+  badge: { paddingHorizontal: 4 },
 });

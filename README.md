@@ -66,7 +66,12 @@ Two tabs in the header, one per kind of computer:
 **NovaCode.** Everything the Telegram bridge offers, drawn natively:
 
 - **Sessions.** The main session and every `/session new` tab, as chips. Each has its own
-  conversation, like a Telegram topic.
+  conversation, like a Telegram topic. A dot marks a session with news since you last looked,
+  and a red badge one waiting for an approval (the phone also buzzes).
+- **Activity.** A strip over the conversation says what runs besides the reply: subagents,
+  the plan's progress, running tools and background tasks. Tap it for the sheet: every
+  subagent, the plan, and the computer's background tasks (Ctrl+B, or started by Nova) with
+  their live output, Stop and Restart.
 - **The live conversation.**
   - Streaming replies (Markdown with headings, lists, code and coloured diffs).
   - Collapsible thinking.
@@ -79,7 +84,7 @@ Two tabs in the header, one per kind of computer:
   - A tool or plan approval has Approve and Reject, so a phone turn never needs
     auto-approve.
 - **The composer.**
-  - Type `/` for every slash command and skill NovaCode offers.
+  - Type `/` for every slash command and skill NovaCode offers, or open ⌘ ALL to search them.
   - Shortcuts for `/goal`, `/btw`, `/redirect`, `/compact` and `/model`.
   - Attach photos (camera or library) and record voice notes. Voice notes are
     transcribed on the computer with the `voice` extra.
@@ -101,8 +106,9 @@ Two tabs in the header, one per kind of computer:
 
 - **Saved computers.** Several per tab, with live presence (online, offline,
   reconnecting) and a switcher.
-- **Settings.** Pairing, removing a computer, appearance (System, Dark, Light), and what
-  the connection is and is not.
+- **Settings.** Pairing, removing a computer, the theme (System, Phosphor, Daylight, Neon,
+  Amber, Midnight, Synth, Paper), keeping the screen on while Nova works, and what the
+  connection is and is not.
 - **The boot press.** It states what is really happening, then opens the tabs.
 - **Connection.** Polling pauses in the background, and the relay connection reconnects
   with backoff and resumes.

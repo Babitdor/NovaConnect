@@ -44,6 +44,8 @@ export type Task = {
   rev?: number;
   /** NovaDesk: the folder the task works in. */
   workspace?: string | null;
+  /** NovaCode: approvals waiting in this session. */
+  approvals?: number;
 };
 
 /** A folder NovaDesk has opened, offered to the phone for new work. */
@@ -66,6 +68,8 @@ export type Listing = {
   /** NovaDesk: the open folder and the recent ones. */
   workspace?: string | null;
   projects?: Project[];
+  /** NovaCode: background tasks still running. */
+  jobs?: number;
 };
 export type Transcript = {
   taskId: string;
@@ -163,7 +167,7 @@ export const respondApproval = (p: Computer, taskId: string, id: string, approve
 
 // -- NovaConnect v2: typed transcripts, images, uploads, commands ----------------------------
 
-export type Capabilities = { host: Host; typed: boolean; push: boolean };
+export type Capabilities = { host: Host; typed: boolean; push: boolean; jobs: boolean };
 const capabilities = new Map<string, Promise<Capabilities>>();
 
 /** What a computer can do: NovaCode with typed transcripts and push, or NovaDesk. */
@@ -174,6 +178,7 @@ export function capabilitiesOf(computer: Computer): Promise<Capabilities> {
       host: hostOf(result?.serverInfo?.name),
       typed: (result?.capabilities?.novaconnect ?? 0) >= 2,
       push: !!result?.capabilities?.push,
+      jobs: !!result?.capabilities?.jobs,
     }));
     known.catch(() => capabilities.delete(computer.id));
     capabilities.set(computer.id, known);
@@ -282,3 +287,11 @@ export const createAgentTask = (p: Computer, title: string, agent?: string, fold
     ...(agent ? { agent } : {}),
     ...(folder ? { folder } : {}),
   });
+
+// NovaCode's background tasks: commands sent to the background with Ctrl+B, or started by the agent.
+export type Job = { id: string; command: string; status: string; exitCode: number | null; runtime: number; byAgent?: boolean };
+export const listJobs = (p: Computer) => callTool<{ jobs: Job[] }>(p, 'list_jobs').then((r) => r.jobs ?? []);
+export const jobLogs = (p: Computer, id: string) =>
+  callTool<{ status: string; output: string; truncated: boolean }>(p, 'job_logs', { id });
+export const stopJob = (p: Computer, id: string) => callTool<{ stopped: boolean }>(p, 'stop_job', { id });
+export const restartJob = (p: Computer, id: string) => callTool<{ id: string }>(p, 'restart_job', { id });

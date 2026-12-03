@@ -309,7 +309,7 @@ export const ToolGroup = memo(ToolGroupView);
 
 // -- plan, team, questions -----------------------------------------------------------------
 
-function TodoCard({ item }: { item: Extract<Item, { kind: 'todos' }> }) {
+export function TodoCard({ item }: { item: Extract<Item, { kind: 'todos' }> }) {
   const palette = usePalette();
   const done = item.todos.filter((t) => t.status === 'completed').length;
   return (
@@ -334,7 +334,7 @@ function TodoCard({ item }: { item: Extract<Item, { kind: 'todos' }> }) {
   );
 }
 
-function SubagentRow({ item }: { item: Extract<Item, { kind: 'subagent' }> }) {
+export function SubagentRow({ item }: { item: Extract<Item, { kind: 'subagent' }> }) {
   const palette = usePalette();
   const running = item.status === 'running';
   const failed = item.status === 'failed' || item.status === 'stopped';

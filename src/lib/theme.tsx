@@ -34,7 +34,82 @@ const light: typeof dark = {
 };
 
 export type Palette = typeof dark;
-export type Appearance = 'system' | 'dark' | 'light';
+
+/** More plates for the same press: each is a full, designed pair of ground and lights. */
+const neon: Palette = {
+  ground: '#07110F',
+  panel: '#0D1D19',
+  ink: '#CFE8DC',
+  accent: '#39E58C',
+  proof: '#FF5C7A',
+  live: '#F5B740',
+  muted: 'rgba(207, 232, 220, 0.70)',
+  line: 'rgba(57, 229, 140, 0.28)',
+  screen: '#030807',
+};
+
+const amber: Palette = {
+  ground: '#140C02',
+  panel: '#22160A',
+  ink: '#FFD9A0',
+  accent: '#FFB000',
+  proof: '#FF5F3A',
+  live: '#9FD86B',
+  muted: 'rgba(255, 217, 160, 0.70)',
+  line: 'rgba(255, 176, 0, 0.28)',
+  screen: '#0A0601',
+};
+
+const midnight: Palette = {
+  ground: '#0B1020',
+  panel: '#141B33',
+  ink: '#E3E8F7',
+  accent: '#7AA2F7',
+  proof: '#F7768E',
+  live: '#9ECE6A',
+  muted: 'rgba(227, 232, 247, 0.70)',
+  line: 'rgba(122, 162, 247, 0.26)',
+  screen: '#070A14',
+};
+
+const synth: Palette = {
+  ground: '#1A1023',
+  panel: '#26173A',
+  ink: '#F8E1F4',
+  accent: '#FF7AC6',
+  proof: '#FF5370',
+  live: '#7FDBCA',
+  muted: 'rgba(248, 225, 244, 0.70)',
+  line: 'rgba(255, 122, 198, 0.26)',
+  screen: '#100817',
+};
+
+const paper: Palette = {
+  ground: '#F4F1EA',
+  panel: '#FFFFFF',
+  ink: '#1C1B19',
+  accent: '#2F5D50',
+  proof: '#B3261E',
+  live: '#2E7D32',
+  muted: 'rgba(28, 27, 25, 0.72)',
+  line: 'rgba(28, 27, 25, 0.20)',
+  screen: '#FFFFFF',
+};
+
+export const THEMES = {
+  dark: { label: 'Phosphor', caption: 'The unlit screen', scheme: 'dark', palette: dark },
+  light: { label: 'Daylight', caption: 'Phosphor in daylight', scheme: 'light', palette: light },
+  neon: { label: 'Neon', caption: 'Terminal green', scheme: 'dark', palette: neon },
+  amber: { label: 'Amber', caption: 'Old CRT glow', scheme: 'dark', palette: amber },
+  midnight: { label: 'Midnight', caption: 'Cool blue night', scheme: 'dark', palette: midnight },
+  synth: { label: 'Synth', caption: 'Pink and teal', scheme: 'dark', palette: synth },
+  paper: { label: 'Paper', caption: 'Ink on paper', scheme: 'light', palette: paper },
+} as const satisfies Record<string, { label: string; caption: string; scheme: 'dark' | 'light'; palette: Palette }>;
+
+export type ThemeId = keyof typeof THEMES;
+/** "system" is Phosphor, following the phone's dark or light setting. */
+export type Appearance = 'system' | ThemeId;
+const isAppearance = (value: unknown): value is Appearance => value === 'system' || (typeof value === 'string' && value in THEMES);
 
 /**
  * Instrument Serif is the engraved display voice (titles, die headers);
@@ -60,12 +135,16 @@ export const type = {
 } as const;
 
 const KEY = 'novaconnect.appearance';
+const AWAKE_KEY = 'novaconnect.keepAwake';
 
 type Theme = {
   palette: Palette;
   scheme: 'dark' | 'light';
   appearance: Appearance;
   setAppearance: (value: Appearance) => void;
+  /** Keep the screen on while Nova works. */
+  keepAwake: boolean;
+  setKeepAwake: (value: boolean) => void;
 };
 
 const ThemeContext = createContext<Theme | null>(null);
@@ -74,12 +153,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [appearance, setStored] = useState<Appearance>('system');
 
+  const [keepAwake, setAwake] = useState(true);
+
   useEffect(() => {
     getItem(KEY)
       .then((value) => {
-        if (value === 'dark' || value === 'light' || value === 'system') setStored(value);
+        if (isAppearance(value)) setStored(value);
       })
       .catch(() => {});
+    getItem(AWAKE_KEY)
+      .then((value) => value === 'off' && setAwake(false))
+      .catch(() => {});
+  }, []);
+
+  const setKeepAwake = useCallback((value: boolean) => {
+    setAwake(value);
+    setItem(AWAKE_KEY, value ? 'on' : 'off').catch(() => {});
   }, []);
 
   const setAppearance = useCallback((value: Appearance) => {
@@ -87,10 +176,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setItem(KEY, value).catch(() => {});
   }, []);
 
-  const scheme = appearance === 'system' ? (system === 'light' ? 'light' : 'dark') : appearance;
+  const theme = THEMES[appearance === 'system' ? (system === 'light' ? 'light' : 'dark') : appearance];
   const value = useMemo(
-    () => ({ palette: scheme === 'light' ? light : dark, scheme, appearance, setAppearance }),
-    [scheme, appearance, setAppearance],
+    () => ({ palette: theme.palette as Palette, scheme: theme.scheme, appearance, setAppearance, keepAwake, setKeepAwake }),
+    [theme, appearance, setAppearance, keepAwake, setKeepAwake],
   );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

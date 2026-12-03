@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
@@ -17,11 +18,12 @@ import {
 import type { Approval, Command, Computer, Project } from '../../lib/api';
 import { rowsOf } from '../../lib/items';
 import type { Row } from '../../lib/items';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, type, usePalette, useTheme } from '../../lib/theme';
 import { useConversation } from '../../lib/useConversation';
 import { useElapsed } from '../../lib/useElapsed';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { Markdown } from '../Markdown';
+import { ActivityStrip } from './Activity';
 import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
@@ -39,6 +41,7 @@ export function Conversation({
   onError,
   empty,
   projects = [],
+  jobs = 0,
 }: {
   computer: Computer;
   taskId: string;
@@ -47,6 +50,8 @@ export function Conversation({
   empty: { title: string; body: string };
   /** NovaDesk: the folders a task without one may be given. */
   projects?: Project[];
+  /** NovaCode: background tasks still running on the computer. */
+  jobs?: number;
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -54,6 +59,17 @@ export function Conversation({
   const conversation = useConversation(computer, taskId, onError);
   const { items, running, approvals, startedAt, loaded, error, refresh } = conversation;
   const elapsed = useElapsed(running ? startedAt : null);
+  const { keepAwake } = useTheme();
+
+  // The screen stays on through a running turn, if the reader wants that.
+  useEffect(() => {
+    if (!running || !keepAwake) return;
+    const tag = `turn:${computer.id}:${taskId}`;
+    activateKeepAwakeAsync(tag).catch(() => {});
+    return () => {
+      deactivateKeepAwake(tag).catch(() => {});
+    };
+  }, [running, keepAwake, computer.id, taskId]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [answering, setAnswering] = useState('');
@@ -214,6 +230,7 @@ export function Conversation({
           </Text>
         </View>
       ) : null}
+      {host === 'code' ? <ActivityStrip computer={computer} taskId={taskId} items={items} jobs={jobs} /> : null}
       <View style={styles.fill}>
         <FlatList
           ref={list}
@@ -372,7 +389,7 @@ const styles = StyleSheet.create({
   approvalText: { maxHeight: 200 },
   approvalActions: { flexDirection: 'row', gap: 8 },
   sendError: { paddingHorizontal: 14, paddingBottom: 4 },
-  scrim: { backgroundColor: 'rgba(3, 14, 62, 0.55)' },
+  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 2, padding: 18, gap: 12, maxHeight: '75%' },
   folders: { flexGrow: 0 },
   folder: { borderWidth: 1, minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, justifyContent: 'center' },

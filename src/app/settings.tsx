@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button, Chip, DieHeader, LiveDot, Plate, Rule } from '../components/ui';
 import { initialize } from '../lib/api';
@@ -9,19 +9,18 @@ import type { Computer } from '../lib/api';
 import { b64d, b64e, publicKey, sha256hex } from '../lib/crypto';
 import { usePresence } from '../lib/presence';
 import { useSession } from '../lib/session';
-import { type, useTheme } from '../lib/theme';
+import { THEMES, type, useTheme } from '../lib/theme';
 import type { Appearance } from '../lib/theme';
 import { usePoll } from '../lib/usePoll';
 
-const APPEARANCES: { value: Appearance; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
+const CHOICES: { value: Appearance; label: string; caption: string }[] = [
+  { value: 'system', label: 'System', caption: 'Phosphor, dark or light with the phone' },
+  ...Object.entries(THEMES).map(([value, theme]) => ({ value: value as Appearance, label: theme.label, caption: theme.caption })),
 ];
 
 /** Saved computers, the appearance, and what this app can and cannot do. */
 export default function Settings() {
-  const { palette, appearance, setAppearance } = useTheme();
+  const { palette, appearance, setAppearance, keepAwake, setKeepAwake } = useTheme();
   const { computers, computer, identity, select, forget } = useSession();
   const { reason } = useLocalSearchParams<{ reason?: string }>();
   const fingerprint = useMemo(() => {
@@ -81,31 +80,25 @@ export default function Settings() {
 
       <DieHeader die="03" title="Appearance" />
       <Plate index={1}>
-        <View style={styles.segment} accessibilityRole="radiogroup">
-          {APPEARANCES.map((option) => {
-            const selected = appearance === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => setAppearance(option.value)}
-                style={[
-                  styles.option,
-                  { borderColor: selected ? palette.accent : palette.line },
-                  selected && { backgroundColor: palette.accent },
-                ]}
-              >
-                <Text style={[type.chip, { color: selected ? palette.ground : palette.ink }]}>
-                  {option.label.toUpperCase()}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.themes} accessibilityRole="radiogroup">
+          {CHOICES.map((option) => (
+            <ThemeCard key={option.value} option={option} selected={appearance === option.value} onPress={() => setAppearance(option.value)} />
+          ))}
         </View>
-        <Text style={[type.meta, { color: palette.muted }]}>
-          Dark is the unlit screen; light is the same plate in daylight.
-        </Text>
+        <Rule />
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.small, { color: palette.ink }]}>Keep the screen on while Nova works</Text>
+            <Text style={[type.meta, { color: palette.muted }]}>So a long turn stays in view. The screen sleeps as usual once it ends.</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Keep the screen on while Nova works"
+            value={keepAwake}
+            onValueChange={setKeepAwake}
+            trackColor={{ true: palette.accent, false: palette.line }}
+            thumbColor={palette.ink}
+          />
+        </View>
       </Plate>
 
       <DieHeader die="04" title="Assay" caption="What this connection is, and is not." />
@@ -196,6 +189,33 @@ function ComputerRow({
   );
 }
 
+function ThemeCard({ option, selected, onPress }: { option: (typeof CHOICES)[number]; selected: boolean; onPress: () => void }) {
+  const { palette } = useTheme();
+  const theme = THEMES[option.value === 'system' ? 'dark' : option.value];
+  const swatch = theme.palette;
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`${option.label}: ${option.caption}`}
+      onPress={onPress}
+      style={[styles.theme, { borderColor: selected ? palette.accent : palette.line, borderWidth: selected ? 2 : 1 }]}
+    >
+      <View style={[styles.swatch, { backgroundColor: swatch.ground }]}>
+        {option.value === 'system' ? <View style={[styles.half, { backgroundColor: THEMES.light.palette.ground }]} /> : null}
+        <Text style={[type.title, { color: swatch.ink }]}>Aa</Text>
+        <View style={styles.lights}>
+          {[swatch.accent, swatch.live, swatch.proof].map((color) => (
+            <View key={color} style={[styles.light, { backgroundColor: color }]} />
+          ))}
+        </View>
+      </View>
+      <Text style={[type.chip, { color: selected ? palette.accent : palette.ink }]}>{option.label.toUpperCase()}</Text>
+      <Text numberOfLines={2} style={[type.meta, { color: palette.muted }]}>{option.caption}</Text>
+    </Pressable>
+  );
+}
+
 function Fact({ chip, text }: { chip: string; text: string }) {
   const { palette } = useTheme();
   return (
@@ -210,8 +230,12 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   gap: { gap: 10 },
-  segment: { flexDirection: 'row', gap: 8 },
-  option: { flex: 1, minHeight: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  theme: { width: '47%', flexGrow: 1, padding: 8, gap: 4 },
+  swatch: { height: 64, padding: 8, justifyContent: 'space-between', overflow: 'hidden' },
+  half: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '50%' },
+  lights: { flexDirection: 'row', gap: 4 },
+  light: { width: 14, height: 6 },
   fact: { gap: 6 },
   version: { textAlign: 'center' },
 });

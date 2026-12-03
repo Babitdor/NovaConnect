@@ -79,3 +79,20 @@ test("an older NovaCode's status line is not shown as a second reply", async () 
   assert.ok(fromMessage({ role: 'notice', text: 'Session **Docs** connected.' }, 'p2'));
   assert.ok(fromMessage({ role: 'assistant', text: '✅ **Done** is how I mark it' }, 'p3'), 'only notices are filtered');
 });
+
+test('the activity strip counts running subagents, the latest plan, running tools and jobs', async () => {
+  const { activityOf, activityLine } = await import('../src/lib/items.ts');
+  const items: any[] = [
+    { id: '1', kind: 'todos', todos: [{ content: 'old', status: 'pending' }] },
+    { id: '2', kind: 'subagent', agent: 'explore', label: 'a', status: 'done' },
+    { id: '3', kind: 'subagent', agent: 'serena', label: 'b', status: 'running' },
+    { id: '4', kind: 'todos', todos: [{ content: 'x', status: 'completed' }, { content: 'y', status: 'in_progress' }] },
+    { id: '5', kind: 'tool', label: 'ls', running: true },
+    { id: '6', kind: 'tool', label: 'cat', running: false, ok: true },
+  ];
+  const activity = activityOf(items);
+  assert.equal(activity.subagents[0].id, '3', 'running subagents first');
+  assert.equal(activity.plan?.id, '4', 'the newest plan');
+  assert.equal(activityLine(activity, 2), '1 agent running · plan 1/2 · 1 tool · 2 jobs');
+  assert.equal(activityLine(activityOf([]), 0), 'nothing running');
+});

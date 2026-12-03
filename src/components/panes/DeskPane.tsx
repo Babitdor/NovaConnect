@@ -218,7 +218,7 @@ function Drawer({
 
   return (
     <Modal visible={open} transparent animationType="none" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close tasks" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(3, 14, 62, 0.55)' }]} />
+      <Pressable accessibilityLabel="Close tasks" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]} />
       <Animated.View
         style={[
           styles.drawer,
@@ -357,7 +357,7 @@ function NewTask({
 
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(3, 14, 62, 0.55)' }]} />
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]} />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
         <Text style={[type.title, { color: palette.ink }]}>New task</Text>
         <TextInput
