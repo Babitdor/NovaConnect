@@ -268,7 +268,8 @@ export async function upload(p: Computer, base64: string): Promise<string> {
   return id;
 }
 
-export type Outgoing = { text: string; images?: string[]; audio?: string; folder?: string };
+/** `clientId` names one attempt, so a host can drop a repeat of a message it already took. */
+export type Outgoing = { text: string; images?: string[]; audio?: string; folder?: string; clientId?: string };
 
 /** NovaDesk's answer when a task has no folder and none is open. */
 export const needsFolder = (error: unknown) => error instanceof Error && /No folder is open on NovaDesk/.test(error.message);

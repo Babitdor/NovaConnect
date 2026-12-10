@@ -9,7 +9,7 @@ import { CodePane } from '../components/panes/CodePane';
 import { DeskPane } from '../components/panes/DeskPane';
 import { HeaderButton } from '../components/ui';
 import { capabilitiesOf } from '../lib/api';
-import { onOpened, registerPush } from '../lib/notify';
+import { onOpened, registerPush, taken } from '../lib/notify';
 import { useSession } from '../lib/session';
 import { getItem, setItem } from '../lib/storage';
 import { fonts, type, usePalette } from '../lib/theme';
@@ -26,7 +26,7 @@ const KEY = 'novaconnect.tab';
 export default function Home() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const { computers, setHostOf } = useSession();
+  const { computers, setHostOf, ready } = useSession();
   const [tab, setTab] = useState<Tab | null>(null);
   // A pane stays mounted once opened, so switching back keeps its place.
   const [visited, setVisited] = useState<Set<Tab>>(new Set());
@@ -48,11 +48,14 @@ export default function Home() {
   // A tapped notification opens its tab; the pane opens the task or bot.
   useEffect(
     () =>
-      onOpened(({ tab: next }) => {
-        setTab(next);
-        setItem(KEY, next).catch(() => {});
-      }),
-    [],
+      ready
+        ? onOpened(({ computer, tab: next }) => {
+            if (!computers.some((c) => c.id === computer)) return taken(); // forgotten since: nothing to open
+            setTab(next);
+            setItem(KEY, next).catch(() => {});
+          })
+        : undefined,
+    [ready, computers],
   );
 
   useEffect(() => {

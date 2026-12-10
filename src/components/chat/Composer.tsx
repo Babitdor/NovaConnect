@@ -10,13 +10,14 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Command } from '../../lib/api';
 import { matchCommands } from '../../lib/items';
 import { fonts, type, usePalette } from '../../lib/theme';
+import { newId } from '../../lib/crypto';
 
 export type Attachment = { uri: string; base64: string };
 export type SendMode = 'send' | 'steer' | 'queue';
@@ -43,7 +44,7 @@ type Props = {
   keyboardOpen?: boolean;
   commands: Command[];
   busy: boolean;
-  onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode }) => Promise<boolean>;
+  onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; id: string }) => Promise<boolean>;
   onStop: () => void;
   shortcuts?: string[];
 };
@@ -65,14 +66,28 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const canSend = !busy && (draft.trim().length > 0 || images.length > 0);
   const mode: SendMode = running && !bot ? (code ? 'steer' : deskMode) : 'send';
 
+  // One send at a time, decided synchronously: `busy` only changes after a render, so
+  // two quick taps (or a tap and the keyboard's send key) would both get through.
+  const inFlight = useRef(false);
+  // A retry of the same draft keeps its id, so a host that already took it can drop the repeat.
+  const attempt = useRef<{ key: string; id: string } | null>(null);
+
   const submit = async (text = draft) => {
-    if (busy || (!text.trim() && !images.length)) return;
-    setNote('');
-    const ok = await onSend(text.trim(), { images, mode });
-    if (ok) {
-      setDraft('');
-      setImages([]);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (inFlight.current || busy || (!text.trim() && !images.length)) return;
+    inFlight.current = true;
+    try {
+      setNote('');
+      const key = `${text.trim()}|${images.length}`;
+      if (attempt.current?.key !== key) attempt.current = { key, id: newId() };
+      const ok = await onSend(text.trim(), { images, mode, id: attempt.current.id });
+      if (ok) {
+        attempt.current = null;
+        setDraft('');
+        setImages([]);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      }
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -100,15 +115,18 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const toggleRecording = async () => {
     setNote('');
     if (recording.isRecording) {
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (!uri) return;
+      if (inFlight.current) return;
+      inFlight.current = true;
       try {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) return;
         const base64 = await new File(uri).base64();
-        await onSend(draft.trim(), { images: [], audio: base64, mode });
-        setDraft('');
+        if (await onSend(draft.trim(), { images: [], audio: base64, mode, id: newId() })) setDraft('');
       } catch {
         setNote('The voice note could not be read.');
+      } finally {
+        inFlight.current = false;
       }
       return;
     }

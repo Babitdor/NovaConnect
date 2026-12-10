@@ -33,6 +33,7 @@ import { fonts, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
+import { afterSend } from '../../lib/afterSend';
 import { onOpened, taken } from '../../lib/notify';
 import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
@@ -267,14 +268,16 @@ function BotChat({
   }, [call, loaded, view.items, computer, bot.id, bot.name]);
 
   const deliver = useCallback(
-    async (text: string, extra: { images: Attachment[]; audio?: string }) => {
+    async (text: string, extra: { images: Attachment[]; audio?: string; id?: string }) => {
       setSending(true);
       setNote('');
       try {
-        if (extra.audio) await talkToBot(computer, bot.id, extra.audio, text);
-        else await sendToBot(computer, bot.id, text, call);
-        await Promise.all([pull(), onChanged()]);
-        list.current?.scrollToEnd({ animated: true });
+        if (extra.audio) await talkToBot(computer, bot.id, extra.audio, text, extra.id);
+        else await sendToBot(computer, bot.id, text, call, extra.id);
+        void afterSend(async () => {
+          await Promise.all([pull(), onChanged()]);
+          list.current?.scrollToEnd({ animated: true });
+        });
         return true;
       } catch (err) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});

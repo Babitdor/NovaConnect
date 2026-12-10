@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { callTool, type Computer } from './api';
 
@@ -15,7 +15,8 @@ export type Tab = 'code' | 'desk' | 'bots';
 export type Opened = { computer: string; tab: Tab; item?: string };
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  // Open in front, the panes already show what changed: no banner on top of them.
+  handleNotification: async () => ({ shouldShowBanner: AppState.currentState !== 'active', shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 });
 
 /** Asks once, then tells every relay computer where to send notifications. */

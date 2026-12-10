@@ -16,6 +16,7 @@ import {
   upload,
 } from '../../lib/api';
 import type { Approval, Command, Computer, Project } from '../../lib/api';
+import { afterSend } from '../../lib/afterSend';
 import { rowsOf } from '../../lib/items';
 import type { Row } from '../../lib/items';
 import { fonts, type, usePalette, useTheme } from '../../lib/theme';
@@ -143,7 +144,7 @@ export function Conversation({
   }, [computer]);
 
   const deliver = useCallback(
-    async (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; folder?: string }) => {
+    async (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; folder?: string; id?: string }) => {
       setSending(true);
       setSendError('');
       try {
@@ -153,10 +154,10 @@ export function Conversation({
           const images = [];
           for (const image of extra.images) images.push(await upload(computer, image.base64));
           const audio = extra.audio ? await upload(computer, extra.audio) : undefined;
-          await send(computer, taskId, { text, images: images.length ? images : undefined, audio, folder: extra.folder });
+          await send(computer, taskId, { text, images: images.length ? images : undefined, audio, folder: extra.folder, clientId: extra.id });
         }
         follow.current = true;
-        await refresh();
+        void afterSend(refresh);
         return true;
       } catch (err) {
         if (host === 'desk' && needsFolder(err)) {

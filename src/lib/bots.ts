@@ -64,10 +64,11 @@ async function whole<T extends Blob>(p: Computer, first: T): Promise<T> {
 const call = <T = unknown>(p: Computer, name: string, args: object = {}) => callTool<T>(p, name, args);
 
 export const listBots = (p: Computer) => call<Roster>(p, 'bots_list');
-export const sendToBot = (p: Computer, id: string, text: string, voice = false) => call<{ text: string }>(p, 'bot_send', { id, text, voice });
+export const sendToBot = (p: Computer, id: string, text: string, voice = false, clientId?: string) =>
+  call<{ text: string }>(p, 'bot_send', { id, text, voice, clientId });
 /** A voice note: NovaDesk transcribes it and sends what it heard. */
-export async function talkToBot(p: Computer, id: string, audio: string, text = '') {
-  return call<{ text: string }>(p, 'bot_send', { id, text, audio: await upload(p, audio) });
+export async function talkToBot(p: Computer, id: string, audio: string, text = '', clientId?: string) {
+  return call<{ text: string }>(p, 'bot_send', { id, text, audio: await upload(p, audio), clientId });
 }
 export const cancelBot = (p: Computer, id: string) => call(p, 'bot_cancel', { id });
 export const newBotChat = (p: Computer, id: string) => call(p, 'bot_new_chat', { id });
