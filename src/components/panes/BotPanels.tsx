@@ -143,7 +143,10 @@ function ScreenTab({ computer, bot }: { computer: Computer; bot: Bot }) {
     await act(
       (async () => {
         if (action === 'reset') await startComputer(computer, bot.id, 'delete');
-        setStatus(action === 'start' || action === 'reset' ? await startComputer(computer, bot.id, 'start') : await screen(computer, bot.id, action));
+        const next = action === 'start' || action === 'reset' ? await startComputer(computer, bot.id, 'start') : await screen(computer, bot.id, action);
+        // A refused start comes back as only an error.
+        if (!next.phase && next.error) throw new Error(next.error);
+        setStatus(next);
       })(),
     );
     setBusy(false);
