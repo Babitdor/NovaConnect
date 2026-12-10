@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Firebase (an EAS secret file; see app.config.js)
+google-services.json
