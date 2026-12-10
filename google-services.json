@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "635014840163",
+    "project_id": "novaconnect-ae6d0",
+    "storage_bucket": "novaconnect-ae6d0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:635014840163:android:75aade29ca467bca555d56",
+        "android_client_info": {
+          "package_name": "com.babitdor.novaconnect"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyArKJLBwV02iUd-KqgJmMtYPBHfu9pHEec"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Computer } from '../../lib/api';
@@ -19,10 +19,13 @@ export function useTabComputer(tab: 'code' | 'desk' | 'bots', computers: Compute
       .catch(() => {});
   }, [key]);
   const computer = computers.find((c) => c.id === chosen) ?? computers[0] ?? null;
-  const choose = (id: string) => {
-    setChosen(id);
-    setItem(key, id).catch(() => {});
-  };
+  const choose = useCallback(
+    (id: string) => {
+      setChosen(id);
+      setItem(key, id).catch(() => {});
+    },
+    [key],
+  );
   return { computer, choose };
 }
 

@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { listTasks } from '../../lib/api';
@@ -7,6 +7,7 @@ import type { Computer, Task } from '../../lib/api';
 import { type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
+import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
 import { ComputerChip, EmptyPane, useTabComputer } from './shared';
 
@@ -24,15 +25,32 @@ export function CodePane({ computers }: { computers: Computer[] }) {
   // The revision each session was last seen at: a session that moved on since shows a dot.
   const [seen, setSeen] = useState<Record<string, number>>({});
   const approvalsBefore = useRef(0);
+  // The session a tapped notification asked for, on another computer.
+  const [wanted, setWanted] = useState<string | null>(null);
   // Another computer starts from its main session.
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
     setSessions([]);
-    setSession('cli');
+    setSession(wanted ?? 'cli');
+    setWanted(null);
     setSeen({});
     setJobs(0);
   }
+
+  useEffect(
+    () =>
+      onOpened((opened) => {
+        if (opened.tab !== 'code' || !computers.some((c) => c.id === opened.computer)) return;
+        taken();
+        if (opened.computer === computer?.id) setSession(opened.item ?? 'cli');
+        else {
+          setWanted(opened.item ?? null);
+          choose(opened.computer);
+        }
+      }),
+    [computers, computer, choose],
+  );
 
   const load = useCallback(async () => {
     if (!computer) return;

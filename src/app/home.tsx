@@ -9,6 +9,7 @@ import { CodePane } from '../components/panes/CodePane';
 import { DeskPane } from '../components/panes/DeskPane';
 import { HeaderButton } from '../components/ui';
 import { capabilitiesOf } from '../lib/api';
+import { onOpened, registerPush } from '../lib/notify';
 import { useSession } from '../lib/session';
 import { getItem, setItem } from '../lib/storage';
 import { fonts, type, usePalette } from '../lib/theme';
@@ -39,6 +40,20 @@ export default function Home() {
       if (!computer.host) capabilitiesOf(computer).then((caps) => setHostOf(computer.id, caps.host)).catch(() => {});
     }
   }, [computers, setHostOf]);
+
+  useEffect(() => {
+    registerPush(computers).catch(() => {});
+  }, [computers]);
+
+  // A tapped notification opens its tab; the pane opens the task or bot.
+  useEffect(
+    () =>
+      onOpened(({ tab: next }) => {
+        setTab(next);
+        setItem(KEY, next).catch(() => {});
+      }),
+    [],
+  );
 
   useEffect(() => {
     getItem(KEY)

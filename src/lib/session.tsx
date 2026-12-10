@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Computer, Host } from './api';
 import { newId } from './crypto';
 import { getIdentity } from './identity';
+import { unregisterPush } from './notify';
 import { dropConnection } from './relay';
 import type { Identity } from './relay';
 import { deleteItem, getItem, setItem } from './storage';
@@ -100,6 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const forget = useCallback(
     async (id: string) => {
       const gone = latest.current.find((c) => c.id === id);
+      if (gone?.kind === 'relay') await unregisterPush(gone);
       const list = latest.current.filter((c) => c.id !== id);
       latest.current = list;
       await save(list);

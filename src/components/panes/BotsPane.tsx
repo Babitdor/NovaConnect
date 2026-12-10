@@ -33,6 +33,7 @@ import { fonts, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
+import { onOpened, taken } from '../../lib/notify';
 import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
 import type { Attachment } from '../chat/Composer';
@@ -53,13 +54,30 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
   const [editing, setEditing] = useState<Partial<Bot> | null>(null);
   const [call, setCall] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
+  // The bot a tapped notification asked for, on another computer.
+  const [wanted, setWanted] = useState<string | null>(null);
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
     setRoster(null);
-    setBotId(null);
+    setBotId(wanted);
+    setWanted(null);
     setUnsupported(false);
   }
+
+  useEffect(
+    () =>
+      onOpened((opened) => {
+        if (opened.tab !== 'bots' || !computers.some((c) => c.id === opened.computer)) return;
+        taken();
+        if (opened.computer === computer?.id) setBotId(opened.item ?? null);
+        else {
+          setWanted(opened.item ?? null);
+          choose(opened.computer);
+        }
+      }),
+    [computers, computer, choose],
+  );
 
   const load = useCallback(async () => {
     if (!computer) return;

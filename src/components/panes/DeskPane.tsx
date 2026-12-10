@@ -9,6 +9,7 @@ import { useReducedMotion } from '../../lib/motion';
 import { fonts, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
+import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
 import { Button, Chip } from '../ui';
 import { ComputerChip, EmptyPane, useTabComputer } from './shared';
@@ -36,13 +37,29 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [composing, setComposing] = useState(false);
+  // The task a tapped notification asked for, on another computer.
+  const [wanted, setWanted] = useState<string | null>(null);
   // Another computer starts from its own tasks.
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
     setTasks([]);
-    setTaskId(null);
+    setTaskId(wanted);
+    setWanted(null);
   }
+  useEffect(
+    () =>
+      onOpened((opened) => {
+        if (opened.tab !== 'desk' || !computers.some((c) => c.id === opened.computer)) return;
+        taken();
+        if (opened.computer === computer?.id) setTaskId(opened.item ?? null);
+        else {
+          setWanted(opened.item ?? null);
+          choose(opened.computer);
+        }
+      }),
+    [computers, computer, choose],
+  );
 
   const load = useCallback(async () => {
     if (!computer) return;
