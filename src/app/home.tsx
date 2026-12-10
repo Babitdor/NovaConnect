@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BotsPane } from '../components/panes/BotsPane';
 import { CodePane } from '../components/panes/CodePane';
 import { DeskPane } from '../components/panes/DeskPane';
 import { HeaderButton } from '../components/ui';
@@ -12,14 +13,15 @@ import { useSession } from '../lib/session';
 import { getItem, setItem } from '../lib/storage';
 import { fonts, type, usePalette } from '../lib/theme';
 
-type Tab = 'code' | 'desk';
+type Tab = 'code' | 'desk' | 'bots';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'code', label: 'NovaCode' },
   { id: 'desk', label: 'NovaDesk' },
+  { id: 'bots', label: 'Bots' },
 ];
 const KEY = 'novaconnect.tab';
 
-/** The two hosts, side by side: NovaCode's sessions and NovaDesk's tasks. */
+/** The hosts, side by side: NovaCode's sessions, NovaDesk's tasks and NovaDesk's Bots. */
 export default function Home() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -40,11 +42,13 @@ export default function Home() {
 
   useEffect(() => {
     getItem(KEY)
-      .then((saved) => setTab(saved === 'desk' || saved === 'code' ? saved : null))
+      .then((saved) => setTab(saved === 'desk' || saved === 'code' || saved === 'bots' ? saved : null))
       .catch(() => setTab(null));
   }, []);
 
-  const active: Tab = tab ?? (code.length || !desk.length ? 'code' : 'desk');
+  // Bots live on NovaDesk; the tab shows once a NovaDesk is paired.
+  const tabs = TABS.filter((t) => t.id !== 'bots' || desk.length);
+  const active: Tab = tab && tabs.some((t) => t.id === tab) ? tab : code.length || !desk.length ? 'code' : 'desk';
   const shown = (id: Tab) => id === active || visited.has(id);
 
   const choose = (next: Tab) => {
@@ -59,7 +63,7 @@ export default function Home() {
       <Stack.Screen options={{ headerShown: false }} />
       <View style={[styles.header, { paddingTop: insets.top + 4, borderColor: palette.line }]}>
         <View style={styles.tabs} accessibilityRole="tablist">
-          {TABS.map(({ id, label }) => {
+          {tabs.map(({ id, label }) => {
             const on = id === active;
             const count = id === 'code' ? code.length : desk.length;
             return (
@@ -71,7 +75,7 @@ export default function Home() {
                 onPress={() => choose(id)}
                 style={[styles.tab, { borderColor: on ? palette.accent : 'transparent' }]}
               >
-                <Text style={[styles.tabText, { color: on ? palette.ink : palette.muted, fontFamily: on ? fonts.display : fonts.display }]}>{label}</Text>
+                <Text style={[styles.tabText, tabs.length > 2 && styles.tabTight, { color: on ? palette.ink : palette.muted, fontFamily: fonts.display }]}>{label}</Text>
               </Pressable>
             );
           })}
@@ -88,6 +92,11 @@ export default function Home() {
           <DeskPane computers={desk} />
         </View>
       ) : null}
+      {shown('bots') && desk.length ? (
+        <View style={[styles.fill, active !== 'bots' && styles.hidden]}>
+          <BotsPane computers={desk} />
+        </View>
+      ) : null}
       {!computers.length ? <Text style={[type.small, styles.none, { color: palette.muted }]}>No computers paired yet.</Text> : null}
     </View>
   );
@@ -100,5 +109,6 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 18 },
   tab: { borderBottomWidth: 2, paddingBottom: 6, minHeight: 44, justifyContent: 'flex-end' },
   tabText: { fontSize: 26, lineHeight: 30, letterSpacing: -0.3 },
+  tabTight: { fontSize: 22, lineHeight: 26 },
   none: { textAlign: 'center', padding: 12 },
 });

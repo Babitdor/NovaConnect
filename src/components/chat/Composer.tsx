@@ -34,8 +34,8 @@ async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Attachment>
 }
 
 type Props = {
-  /** NovaCode offers slash commands, photos and voice; NovaDesk steers or queues. */
-  host: 'code' | 'desk';
+  /** NovaCode offers slash commands, photos and voice; NovaDesk steers or queues; a Bot takes voice and queues. */
+  host: 'code' | 'desk' | 'bot';
   running: boolean;
   /** How long the running turn has taken, e.g. "1:23". */
   elapsed?: string;
@@ -61,8 +61,9 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const recording = useAudioRecorderState(recorder);
   const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
   const code = host === 'code';
+  const bot = host === 'bot';
   const canSend = !busy && (draft.trim().length > 0 || images.length > 0);
-  const mode: SendMode = running ? (code ? 'steer' : deskMode) : 'send';
+  const mode: SendMode = running && !bot ? (code ? 'steer' : deskMode) : 'send';
 
   const submit = async (text = draft) => {
     if (busy || (!text.trim() && !images.length)) return;
@@ -182,8 +183,8 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               {elapsed}
             </Text>
           ) : null}
-          {code ? (
-            <Text style={[type.meta, styles.grow, { color: palette.muted }]}>Working · messages steer Nova</Text>
+          {code || bot ? (
+            <Text style={[type.meta, styles.grow, { color: palette.muted }]}>{bot ? 'Working · messages wait their turn' : 'Working · messages steer Nova'}</Text>
           ) : (
             <View style={styles.segment} accessibilityRole="radiogroup">
               {(['steer', 'queue'] as const).map((value) => {
@@ -266,13 +267,13 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={running ? (code ? 'Steer Nova…' : mode === 'queue' ? 'Queue a message…' : 'Steer the running turn…') : code ? 'Message Nova, or / for commands' : 'Message this task…'}
+            placeholder={bot ? 'Message this bot…' : running ? (code ? 'Steer Nova…' : mode === 'queue' ? 'Queue a message…' : 'Steer the running turn…') : code ? 'Message Nova, or / for commands' : 'Message this task…'}
             placeholderTextColor={palette.muted}
             multiline
             accessibilityLabel="Message"
             style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
           />
-          {code && !canSend ? (
+          {(code || bot) && !canSend ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} style={[styles.icon, { borderColor: palette.line }]}>
               <Text style={[styles.iconText, { color: palette.accent }]}>◉</Text>
             </Pressable>

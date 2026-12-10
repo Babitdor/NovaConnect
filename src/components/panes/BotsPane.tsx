@@ -1,0 +1,577 @@
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { File, Paths } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
+import * as Linking from 'expo-linking';
+import * as Speech from 'expo-speech';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { Computer } from '../../lib/api';
+import {
+  AVATAR,
+  answerCard,
+  appConnected,
+  botInterrupt,
+  botRows,
+  botSpeech,
+  cancelBot,
+  connectApp,
+  deleteBot,
+  listBots,
+  newBotChat,
+  respondBot,
+  sendToBot,
+  talkToBot,
+} from '../../lib/bots';
+import type { Bot, Interrupt, InterruptReply, Roster } from '../../lib/bots';
+import { emptyView, fold } from '../../lib/botView';
+import type { Card, View as BotView } from '../../lib/botView';
+import { rowsOf } from '../../lib/items';
+import type { Row } from '../../lib/items';
+import { fonts, type, usePalette } from '../../lib/theme';
+import { useHostError } from '../../lib/useHostError';
+import { useKeyboardHeight } from '../../lib/useKeyboard';
+import { usePoll } from '../../lib/usePoll';
+import { Markdown } from '../Markdown';
+import { Composer } from '../chat/Composer';
+import type { Attachment } from '../chat/Composer';
+import { ItemRow, ToolGroup } from '../chat/ItemRow';
+import { Button, Chip } from '../ui';
+import { BotPanel, BotEditor } from './BotPanels';
+import { ComputerChip, EmptyPane, useTabComputer } from './shared';
+
+/** NovaDesk's Bots: a list of bots, the chosen one's chat, and its panels. */
+export function BotsPane({ computers }: { computers: Computer[] }) {
+  const palette = usePalette();
+  const { computer, choose } = useTabComputer('bots', computers);
+  const { fail } = useHostError();
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [botId, setBotId] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const [editing, setEditing] = useState<Partial<Bot> | null>(null);
+  const [call, setCall] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const [shownFor, setShownFor] = useState(computer?.id);
+  if (shownFor !== computer?.id) {
+    setShownFor(computer?.id);
+    setRoster(null);
+    setBotId(null);
+    setUnsupported(false);
+  }
+
+  const load = useCallback(async () => {
+    if (!computer) return;
+    try {
+      const next = await listBots(computer);
+      setRoster(next);
+      setBotId((current) => (current && next.bots.some((b) => b.id === current) ? current : (next.bots.find((b) => b.primary)?.id ?? next.bots[0]?.id ?? null)));
+    } catch (err) {
+      // A NovaDesk from before phone Bots refuses the tool by name.
+      if (err instanceof Error && /not available|Unknown tool|bots_list/i.test(err.message)) setUnsupported(true);
+      else fail(err);
+    }
+  }, [computer, fail]);
+  usePoll(load, 3000, !!computer && !unsupported);
+
+  if (!computer) return <EmptyPane title="Your Bots, in your pocket." body="Pair NovaDesk to talk to its Bots from here." />;
+  if (unsupported) {
+    return (
+      <View style={styles.center}>
+        <Text style={[type.title, { color: palette.accent, textAlign: 'center' }]}>Update NovaDesk</Text>
+        <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This NovaDesk is too old for Bots on the phone. Update it to 0.18 or later.</Text>
+      </View>
+    );
+  }
+
+  const bot = roster?.bots.find((b) => b.id === botId) ?? null;
+  const running = !!bot && !!roster?.running.includes(bot.id);
+  const needsYou = (id: string) => !!roster?.tasks.some((t) => t.botId === id && t.state === 'needs_input');
+
+  return (
+    <View style={styles.fill}>
+      <View style={[styles.bar, { borderColor: palette.line }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Bots" onPress={() => setDrawer(true)} style={[styles.square, { borderColor: palette.line }]}>
+          <Text style={[styles.glyph, { color: palette.accent }]}>☰</Text>
+        </Pressable>
+        <View style={styles.grow}>
+          <View style={styles.titleRow}>
+            {bot ? <Avatar bot={bot} /> : null}
+            <Text numberOfLines={1} style={[type.small, styles.grow, { color: palette.ink, fontFamily: fonts.monoBold }]}>
+              {bot?.name ?? 'No bot'}
+              <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>{bot ? (running ? ' · working' : bot.kind === 'room' ? ` · ${bot.members.length} members` : ' · idle') : ''}</Text>
+            </Text>
+          </View>
+          <ComputerChip computer={computer} computers={computers} onChoose={choose} />
+        </View>
+        {bot?.kind === 'agent' ? (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Call: read replies aloud"
+            accessibilityState={{ checked: call }}
+            onPress={() => setCall((on) => !on)}
+            style={[styles.square, { borderColor: call ? palette.accent : palette.line, backgroundColor: call ? palette.accent : 'transparent' }]}
+          >
+            <Text style={[type.chip, { color: call ? palette.ground : palette.accent }]}>CALL</Text>
+          </Pressable>
+        ) : null}
+        {bot ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Bot details" onPress={() => setPanel(true)} style={[styles.square, { borderColor: palette.line }]}>
+            <Text style={[styles.glyph, { color: palette.accent }]}>⋯</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {bot && roster ? (
+        <BotChat key={`${computer.id}:${bot.id}:${bot.generation}`} computer={computer} bot={bot} running={running} call={call} onChanged={load} onError={fail} />
+      ) : (
+        <View style={styles.center}>
+          {roster ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>No bots yet.</Text> : null}
+          <Button label="Make a bot" onPress={() => setEditing({ kind: 'agent', avatarShape: 'blob', avatarColor: 'blue', members: [] })} />
+        </View>
+      )}
+      <BotDrawer
+        open={drawer}
+        roster={roster}
+        current={botId}
+        computer={computer}
+        needsYou={needsYou}
+        onClose={() => setDrawer(false)}
+        onSelect={(id) => {
+          setBotId(id);
+          setDrawer(false);
+        }}
+        onNew={(room) => {
+          setDrawer(false);
+          setEditing(room ? { kind: 'room', avatarShape: 'cloud', avatarColor: 'gray', members: [] } : { kind: 'agent', avatarShape: 'blob', avatarColor: 'blue', members: [] });
+        }}
+        onEdit={(b) => {
+          setDrawer(false);
+          setEditing(b);
+        }}
+        onChanged={load}
+      />
+      {bot && roster ? <BotPanel key={bot.id} open={panel} onClose={() => setPanel(false)} computer={computer} bot={bot} roster={roster} onChanged={load} onEdit={() => { setPanel(false); setEditing(bot); }} /> : null}
+      <BotEditor
+        draft={editing}
+        computer={computer}
+        roster={roster}
+        onClose={() => setEditing(null)}
+        onSaved={async (saved) => {
+          setEditing(null);
+          setBotId(saved.id);
+          await load();
+        }}
+      />
+    </View>
+  );
+}
+
+/** The bot's avatar, as a colour dot (the shapes stay on NovaDesk). */
+export function Avatar({ bot, size = 14 }: { bot: Pick<Bot, 'avatarColor' | 'kind'>; size?: number }) {
+  return <View style={{ width: size, height: size, borderRadius: bot.kind === 'room' ? 2 : size / 2, backgroundColor: AVATAR[bot.avatarColor] ?? AVATAR.gray }} />;
+}
+
+/** Text a voice can read: no code, links or markdown marks. */
+function spoken(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[*_`#>|~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function BotChat({
+  computer,
+  bot,
+  running,
+  call,
+  onChanged,
+  onError,
+}: {
+  computer: Computer;
+  bot: Bot;
+  running: boolean;
+  call: boolean;
+  onChanged: () => Promise<void>;
+  onError: (error: unknown) => void;
+}) {
+  const palette = usePalette();
+  const keyboard = useKeyboardHeight();
+  const [view, setView] = useState<BotView>(emptyView);
+  const [loaded, setLoaded] = useState(false);
+  const [interrupt, setInterrupt] = useState<Interrupt | null>(null);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState('');
+  const count = useRef(0);
+  const list = useRef<FlatList<Row>>(null);
+  const rows = useMemo(() => rowsOf(view.items), [view.items]);
+
+  // Rows only append within a chat, so each poll asks from the count it holds.
+  // ponytail: fold copies the item list per row, fine for hundreds of rows.
+  const pull = useCallback(async () => {
+    try {
+      let offset: number | null = count.current;
+      while (offset != null) {
+        const page = await botRows(computer, bot.id, offset);
+        if (page.generation != null && page.generation !== bot.generation) return; // a new chat: the pane remounts
+        const start: number = offset;
+        if (page.rows.length) setView((current) => page.rows.reduce((v, entry, i) => fold(v, entry, start + i), current));
+        count.current = start + page.rows.length;
+        offset = page.nextOffset;
+      }
+      setInterrupt(await botInterrupt(computer, bot.id));
+      setLoaded(true);
+    } catch (err) {
+      onError(err);
+    }
+  }, [computer, bot.id, bot.generation, onError]);
+  usePoll(pull, running ? 1500 : 4000);
+
+  // Call: the bot's new replies are read aloud, one after another.
+  const heard = useRef<number | null>(null);
+  const voice = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!call || !loaded) {
+      heard.current = null;
+      Speech.stop();
+      return;
+    }
+    if (heard.current === null) heard.current = view.items.length;
+    const fresh = view.items.slice(heard.current).filter((item) => item.kind === 'assistant' && (!item.author || item.author === bot.name));
+    heard.current = view.items.length;
+    for (const item of fresh) {
+      const text = spoken(item.kind === 'assistant' ? item.text : '');
+      if (text) voice.current = voice.current.then(() => say(computer, bot.id, text)).catch(() => {});
+    }
+  }, [call, loaded, view.items, computer, bot.id, bot.name]);
+
+  const deliver = useCallback(
+    async (text: string, extra: { images: Attachment[]; audio?: string }) => {
+      setSending(true);
+      setNote('');
+      try {
+        if (extra.audio) await talkToBot(computer, bot.id, extra.audio, text);
+        else await sendToBot(computer, bot.id, text, call);
+        await Promise.all([pull(), onChanged()]);
+        list.current?.scrollToEnd({ animated: true });
+        return true;
+      } catch (err) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        setNote(err instanceof Error ? err.message : String(err));
+        return false;
+      } finally {
+        setSending(false);
+      }
+    },
+    [computer, bot.id, call, pull, onChanged],
+  );
+
+  const act = async (work: Promise<unknown>) => {
+    setNote('');
+    try {
+      await work;
+      await Promise.all([pull(), onChanged()]);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const renderRow = useCallback(
+    ({ item: row }: { item: Row }) =>
+      'tools' in row ? (
+        <ToolGroup tools={row.tools} computer={computer} taskId="" />
+      ) : (
+        <ItemRow item={row.item} computer={computer} taskId="" onAnswer={(text) => void deliver(text, { images: [] })} />
+      ),
+    [computer, deliver],
+  );
+
+  return (
+    <View style={[styles.fill, { paddingBottom: keyboard }]}>
+      <FlatList
+        ref={list}
+        data={rows}
+        keyExtractor={(row) => row.key}
+        renderItem={renderRow}
+        contentContainerStyle={styles.log}
+        onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          loaded ? (
+            <View style={styles.center}>
+              <Text style={[type.title, { color: palette.accent, textAlign: 'center' }]}>{bot.name}</Text>
+              <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>{bot.description || 'Say hello.'}</Text>
+            </View>
+          ) : undefined
+        }
+        initialNumToRender={24}
+      />
+      {interrupt ? <InterruptCard key={interrupt.interruptId} request={interrupt} onReply={(reply) => act(respondBot(computer, bot.id, interrupt.interruptId, reply).then(() => setInterrupt(null)))} /> : null}
+      {view.cards.map((card) => (
+        <CardStrip key={card.id} card={card} bot={bot} computer={computer} act={act} onAnswer={(text) => void deliver(text, { images: [] })} />
+      ))}
+      {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
+      <Composer host="bot" running={running} commands={[]} busy={sending} keyboardOpen={keyboard > 0} onSend={deliver} onStop={() => act(cancelBot(computer, bot.id))} />
+    </View>
+  );
+}
+
+/** One reply aloud: the bot's NovaDesk voice when it has one, else the phone's. */
+async function say(computer: Computer, botId: string, text: string): Promise<void> {
+  const audio = await botSpeech(computer, botId, text).catch(() => null);
+  if (!audio) {
+    await new Promise<void>((done) => Speech.speak(text, { onDone: done, onStopped: done, onError: () => done() }));
+    return;
+  }
+  const file = new File(Paths.cache, `bot-reply.${audio.mime === 'audio/mpeg' ? 'mp3' : audio.mime === 'audio/ogg' ? 'ogg' : 'wav'}`);
+  await file.write(audio.data, { encoding: 'base64' });
+  await setAudioModeAsync({ playsInSilentMode: true });
+  const player = createAudioPlayer({ uri: file.uri });
+  await new Promise<void>((done) => {
+    const sub = player.addListener('playbackStatusUpdate', (status) => {
+      if (status.didJustFinish) {
+        sub.remove();
+        done();
+      }
+    });
+    player.play();
+  });
+  player.remove();
+}
+
+function CardStrip({ card, bot, computer, act, onAnswer }: { card: Card; bot: Bot; computer: Computer; act: (work: Promise<unknown>) => Promise<void>; onAnswer: (text: string) => void }) {
+  const palette = usePalette();
+  const [title, detail] = card.type === 'approval' ? [card.title, card.detail] : card.type === 'connect' ? [`Connect ${card.name}`, card.reason] : [`${bot.name} asks`, card.question];
+  return (
+    <View accessibilityRole="alert" style={[styles.card, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
+      <Chip label={title} strike />
+      {detail ? (
+        <ScrollView style={styles.cardText} nestedScrollEnabled>
+          <Markdown text={detail} />
+        </ScrollView>
+      ) : null}
+      <View style={styles.actions}>
+        {card.type === 'approval' ? (
+          <>
+            <Small label="Allow once" onPress={() => act(answerCard(computer, card.id, 'allow'))} />
+            <Small label="Always" onPress={() => act(answerCard(computer, card.id, 'always'))} />
+            <Small label="Deny" danger onPress={() => act(answerCard(computer, card.id, 'deny'))} />
+          </>
+        ) : card.type === 'connect' ? (
+          <>
+            <Small label="Connect" onPress={() => act(connectApp(computer, card.toolkit).then((url) => Linking.openURL(url)))} />
+            <Small label="Done" onPress={() => act(appConnected(computer, bot.id, card.id, card.name))} />
+          </>
+        ) : (
+          card.options.map((option) => <Small key={option} label={option} onPress={() => onAnswer(option)} />)
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** Nova's own live approval: a tool, a plan or a question. */
+function InterruptCard({ request, onReply }: { request: Interrupt; onReply: (reply: InterruptReply) => Promise<void> }) {
+  const palette = usePalette();
+  const [answer, setAnswer] = useState('');
+  const [busy, setBusy] = useState(false);
+  const payload = request.payload && typeof request.payload === 'object' ? request.payload : {};
+  const reply = async (value: InterruptReply) => {
+    setBusy(true);
+    await onReply(value);
+    setBusy(false);
+  };
+  const question = request.kind === 'question';
+  const plan = request.kind === 'plan';
+  const options: string[] = question && Array.isArray(payload.options) ? payload.options.filter((o: unknown) => typeof o === 'string') : [];
+  const body = question
+    ? String(payload.question ?? payload.questions?.[0]?.question ?? 'Nova has a question')
+    : plan && typeof payload.plan === 'string'
+      ? payload.plan
+      : '```json\n' + JSON.stringify(payload, null, 2) + '\n```';
+  return (
+    <View accessibilityRole="alert" style={[styles.card, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
+      <Chip label={question ? 'Question' : plan ? 'Review the plan' : 'Nova needs permission'} strike />
+      <ScrollView style={styles.cardText} nestedScrollEnabled>
+        <Markdown text={body} />
+      </ScrollView>
+      {question || plan ? (
+        <TextInput
+          value={answer}
+          onChangeText={setAnswer}
+          placeholder={plan ? 'Feedback (optional)' : 'Answer'}
+          placeholderTextColor={palette.muted}
+          style={[styles.input, { color: palette.ink, borderColor: palette.line }]}
+        />
+      ) : null}
+      <View style={styles.actions}>
+        {question ? (
+          <>
+            {options.map((option, index) => (
+              <Small key={option} label={option} disabled={busy} onPress={() => reply({ kind: 'question', answer: option, selectedIndex: index })} />
+            ))}
+            <Small label="Reply" disabled={busy || !answer.trim()} onPress={() => reply({ kind: 'question', answer: answer.trim(), selectedIndex: null })} />
+            <Small label="Skip" disabled={busy} onPress={() => reply({ kind: 'question', answer: '', selectedIndex: null })} />
+          </>
+        ) : (
+          <>
+            <Small label={plan ? 'Approve plan' : 'Allow'} disabled={busy} onPress={() => reply(plan ? { kind: 'plan', approve: true } : { kind: 'tool', approve: true })} />
+            <Small
+              label={plan ? 'Request changes' : 'Deny'}
+              danger
+              disabled={busy}
+              onPress={() => reply(plan ? { kind: 'plan', approve: false, feedback: answer.trim() } : { kind: 'tool', approve: false })}
+            />
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function Small({ label, onPress, danger = false, disabled = false, on = false }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean; on?: boolean }) {
+  const palette = usePalette();
+  const color = disabled ? palette.muted : danger ? palette.proof : on ? palette.ground : palette.accent;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled, selected: on }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.small, { borderColor: disabled ? palette.line : danger ? palette.proof : palette.accent, backgroundColor: on ? palette.accent : 'transparent', opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Text style={[type.chip, { color }]}>{label.toUpperCase()}</Text>
+    </Pressable>
+  );
+}
+
+function BotDrawer({
+  open,
+  roster,
+  current,
+  computer,
+  needsYou,
+  onClose,
+  onSelect,
+  onNew,
+  onEdit,
+  onChanged,
+}: {
+  open: boolean;
+  roster: Roster | null;
+  current: string | null;
+  computer: Computer;
+  needsYou: (id: string) => boolean;
+  onClose: () => void;
+  onSelect: (id: string) => void;
+  onNew: (room: boolean) => void;
+  onEdit: (bot: Bot) => void;
+  onChanged: () => Promise<void>;
+}) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
+  const [acting, setActing] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const q = query.trim().toLowerCase();
+  const bots = (roster?.bots ?? []).filter((b) => !q || `${b.name} ${b.label} ${b.description}`.toLowerCase().includes(q));
+
+  const act = async (work: Promise<unknown>) => {
+    setNote('');
+    try {
+      await work;
+      setActing(null);
+      await onChanged();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Close bots" onPress={onClose} style={[StyleSheet.absoluteFill, styles.scrim]} />
+      <View style={[styles.drawer, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.line }]}>
+        <View style={styles.titleRow}>
+          <Text style={[type.title, styles.grow, { color: palette.ink }]}>Bots</Text>
+          <Small label="+ Bot" onPress={() => onNew(false)} />
+          <Small label="+ Group" onPress={() => onNew(true)} />
+        </View>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search bots"
+          placeholderTextColor={palette.muted}
+          accessibilityLabel="Search bots"
+          style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
+        />
+        {note ? <Text style={[type.meta, { color: palette.proof }]}>{note}</Text> : null}
+        <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+          {bots.map((b) => {
+            const on = b.id === current;
+            const working = roster?.running.includes(b.id);
+            return (
+              <View key={b.id}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityHint="Long-press for new chat, edit and delete"
+                  onPress={() => onSelect(b.id)}
+                  onLongPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setActing(acting === b.id ? null : b.id);
+                  }}
+                  style={[styles.row, { borderColor: on ? palette.accent : 'transparent', backgroundColor: on ? palette.panel : 'transparent' }]}
+                >
+                  <Avatar bot={b} size={18} />
+                  <View style={styles.grow}>
+                    <Text numberOfLines={1} style={[type.small, { color: palette.ink }]}>
+                      {b.primary ? '◆ ' : ''}
+                      {b.name}
+                    </Text>
+                    <Text numberOfLines={1} style={[type.meta, { color: palette.muted }]}>
+                      {b.kind === 'room' ? `Group · ${b.members.length} members` : b.label || b.description || 'Bot'}
+                    </Text>
+                  </View>
+                  {needsYou(b.id) ? <Chip label="needs you" tone="proof" /> : working ? <Chip label="working" tone="live" /> : null}
+                </Pressable>
+                {acting === b.id ? (
+                  <View style={[styles.actions, styles.rowActions, { borderColor: palette.line }]}>
+                    <Small label="New chat" onPress={() => act(newBotChat(computer, b.id))} />
+                    <Small label="Edit" onPress={() => onEdit(b)} />
+                    {!b.primary ? <Small label="Delete" danger onPress={() => act(deleteBot(computer, b.id))} /> : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+          {!bots.length ? <Text style={[type.small, { color: palette.muted }]}>{q ? 'No bot matches.' : 'No bots yet.'}</Text> : null}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+export const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  grow: { flex: 1 },
+  center: { flex: 1, justifyContent: 'center', gap: 12, padding: 24 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, zIndex: 10 },
+  square: { minWidth: 44, height: 44, paddingHorizontal: 6, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  glyph: { fontFamily: fonts.monoBold, fontSize: 18 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  log: { padding: 14, gap: 10, flexGrow: 1 },
+  note: { paddingHorizontal: 14, paddingBottom: 4 },
+  card: { borderWidth: 2, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
+  cardText: { maxHeight: 180 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  rowActions: { borderWidth: 1, padding: 8, marginTop: 4 },
+  small: { borderWidth: 1, minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  input: { borderWidth: 1, minHeight: 44, paddingHorizontal: 12, fontFamily: fonts.mono, fontSize: 14 },
+  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
+  drawer: { position: 'absolute', left: 0, right: 0, bottom: 0, top: 40, borderTopWidth: 2, paddingHorizontal: 14, gap: 12 },
+  list: { gap: 4, paddingBottom: 24 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 10, borderWidth: 1 },
+});

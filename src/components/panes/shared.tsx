@@ -10,7 +10,7 @@ import { type, usePalette } from '../../lib/theme';
 import { Button, LiveDot } from '../ui';
 
 /** Which saved computer a tab shows, remembered per tab. */
-export function useTabComputer(tab: 'code' | 'desk', computers: Computer[]) {
+export function useTabComputer(tab: 'code' | 'desk' | 'bots', computers: Computer[]) {
   const key = `novaconnect.tab.${tab}`;
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
