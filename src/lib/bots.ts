@@ -23,6 +23,8 @@ export type Bot = {
   primary: boolean;
   voice: string | null;
   voiceSpeed: number | null;
+  /** Tool, plan and app requests are allowed without asking; questions still wait. */
+  autoApprove?: boolean;
 };
 export type RoutineSpec = { kind: 'once' } | { kind: 'daily'; time: string; weekdays: boolean } | { kind: 'every'; minutes: number };
 export type Routine = { id: string; botId: string; name: string; prompt: string; spec: RoutineSpec; nextAt: number; enabled: boolean };
@@ -73,6 +75,9 @@ export async function talkToBot(p: Computer, id: string, audio: string, text = '
 export const cancelBot = (p: Computer, id: string) => call(p, 'bot_cancel', { id });
 export const newBotChat = (p: Computer, id: string) => call(p, 'bot_new_chat', { id });
 export const saveBot = (p: Computer, draft: object) => call<Bot>(p, 'bot_save', { draft });
+/** Turns a bot's auto-approve on or off; the rest of the bot is saved as it is. */
+export const setAutoApprove = (p: Computer, bot: Bot, autoApprove: boolean) =>
+  saveBot(p, { ...bot, autoApprove, room: bot.kind === 'room' });
 export const deleteBot = (p: Computer, id: string) => call(p, 'bot_delete', { id });
 export const botInterrupt = (p: Computer, id: string) => call<Interrupt | null>(p, 'bot_interrupt', { id });
 export const respondBot = (p: Computer, id: string, interruptId: string, reply: InterruptReply) =>

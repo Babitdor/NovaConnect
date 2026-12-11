@@ -22,6 +22,7 @@ import {
   newBotChat,
   respondBot,
   sendToBot,
+  setAutoApprove,
   talkToBot,
 } from '../../lib/bots';
 import type { Bot, Interrupt, InterruptReply, Roster } from '../../lib/bots';
@@ -34,7 +35,9 @@ import { useHostError } from '../../lib/useHostError';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
 import { afterSend } from '../../lib/afterSend';
+import { newId } from '../../lib/crypto';
 import { onOpened, taken } from '../../lib/notify';
+import { CallScreen } from './CallScreen';
 import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
 import type { Attachment } from '../chat/Composer';
@@ -127,12 +130,23 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
         {bot?.kind === 'agent' ? (
           <Pressable
             accessibilityRole="switch"
-            accessibilityLabel="Call: read replies aloud"
+            accessibilityLabel="Call this bot"
             accessibilityState={{ checked: call }}
             onPress={() => setCall((on) => !on)}
             style={[styles.square, { borderColor: call ? palette.accent : palette.line, backgroundColor: call ? palette.accent : 'transparent' }]}
           >
             <Text style={[type.chip, { color: call ? palette.ground : palette.accent }]}>CALL</Text>
+          </Pressable>
+        ) : null}
+        {bot?.kind === 'agent' ? (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Auto-approve this bot's tool and app requests"
+            accessibilityState={{ checked: !!bot.autoApprove }}
+            onPress={() => setAutoApprove(computer, bot, !bot.autoApprove).then(load, fail)}
+            style={[styles.square, { borderColor: bot.autoApprove ? palette.accent : palette.line, backgroundColor: bot.autoApprove ? palette.accent : 'transparent' }]}
+          >
+            <Text style={[type.chip, { color: bot.autoApprove ? palette.ground : palette.accent }]}>AUTO</Text>
           </Pressable>
         ) : null}
         {bot ? (
@@ -142,7 +156,7 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
         ) : null}
       </View>
       {bot && roster ? (
-        <BotChat key={`${computer.id}:${bot.id}:${bot.generation}`} computer={computer} bot={bot} running={running} call={call} onChanged={load} onError={fail} />
+        <BotChat key={`${computer.id}:${bot.id}:${bot.generation}`} computer={computer} bot={bot} running={running} call={call} onEndCall={() => setCall(false)} onChanged={load} onError={fail} />
       ) : (
         <View style={styles.center}>
           {roster ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>No bots yet.</Text> : null}
@@ -207,6 +221,7 @@ function BotChat({
   bot,
   running,
   call,
+  onEndCall,
   onChanged,
   onError,
 }: {
@@ -214,6 +229,7 @@ function BotChat({
   bot: Bot;
   running: boolean;
   call: boolean;
+  onEndCall: () => void;
   onChanged: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
@@ -230,7 +246,7 @@ function BotChat({
 
   // Rows only append within a chat, so each poll asks from the count it holds.
   // ponytail: fold copies the item list per row, fine for hundreds of rows.
-  const pull = useCallback(async () => {
+  const pullOnce = useCallback(async () => {
     try {
       let offset: number | null = count.current;
       while (offset != null) {
@@ -247,11 +263,23 @@ function BotChat({
       onError(err);
     }
   }, [computer, bot.id, bot.generation, onError]);
+  // One pull at a time: two overlapping ones read the same count and fold the same rows twice
+  // (a doubled reply or prompt), so each waits for the one before it.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pull = useCallback(() => {
+    const run = queue.current.then(() => pullOnce());
+    queue.current = run.catch(() => {});
+    return run;
+  }, [pullOnce]);
   usePoll(pull, running ? 1500 : 4000);
 
   // Call: the bot's new replies are read aloud, one after another.
   const heard = useRef<number | null>(null);
   const voice = useRef(Promise.resolve());
+  const saying = useRef(0);
+  const [speaking, setSpeaking] = useState(false);
+  // A turn the user spoke is on its way to the bot; the call does not listen until it has answered.
+  const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!call || !loaded) {
       heard.current = null;
@@ -263,7 +291,17 @@ function BotChat({
     heard.current = view.items.length;
     for (const item of fresh) {
       const text = spoken(item.kind === 'assistant' ? item.text : '');
-      if (text) voice.current = voice.current.then(() => say(computer, bot.id, text)).catch(() => {});
+      if (!text) continue;
+      saying.current += 1;
+      setSpeaking(true);
+      setAwaiting(false);
+      voice.current = voice.current
+        .then(() => say(computer, bot.id, text))
+        .catch(() => {})
+        .finally(() => {
+          saying.current -= 1;
+          if (saying.current === 0) setSpeaking(false);
+        });
     }
   }, [call, loaded, view.items, computer, bot.id, bot.name]);
 
@@ -288,6 +326,35 @@ function BotChat({
       }
     },
     [computer, bot.id, call, pull, onChanged],
+  );
+
+  // The call hears the user when it has no one else to wait for: a turn that ended
+  // without a spoken reply (the bot stayed silent) or took too long frees it again.
+  const sawRunning = useRef(false);
+  useEffect(() => {
+    if (!awaiting) {
+      sawRunning.current = false;
+      return;
+    }
+    if (running) sawRunning.current = true;
+    else if (sawRunning.current) {
+      sawRunning.current = false;
+      void pull().then(() => setTimeout(() => setAwaiting(false), 1500));
+    }
+  }, [awaiting, running, pull]);
+  useEffect(() => {
+    if (!awaiting) return;
+    const timer = setTimeout(() => setAwaiting(false), 120_000);
+    return () => clearTimeout(timer);
+  }, [awaiting]);
+  const onHeard = useCallback(
+    (audio: string) => {
+      setAwaiting(true);
+      void deliver('', { images: [], audio, id: newId() }).then((ok) => {
+        if (!ok) setAwaiting(false);
+      });
+    },
+    [deliver],
   );
 
   const act = async (work: Promise<unknown>) => {
@@ -335,6 +402,7 @@ function BotChat({
         <CardStrip key={card.id} card={card} bot={bot} computer={computer} act={act} onAnswer={(text) => void deliver(text, { images: [] })} />
       ))}
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
+      {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} onHeard={onHeard} onEnd={onEndCall} /> : null}
       <Composer host="bot" running={running} commands={[]} busy={sending} keyboardOpen={keyboard > 0} onSend={deliver} onStop={() => act(cancelBot(computer, bot.id))} />
     </View>
   );
@@ -349,7 +417,7 @@ async function say(computer: Computer, botId: string, text: string): Promise<voi
   }
   const file = new File(Paths.cache, `bot-reply.${audio.mime === 'audio/mpeg' ? 'mp3' : audio.mime === 'audio/ogg' ? 'ogg' : 'wav'}`);
   await file.write(audio.data, { encoding: 'base64' });
-  await setAudioModeAsync({ playsInSilentMode: true });
+  await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
   const player = createAudioPlayer({ uri: file.uri });
   await new Promise<void>((done) => {
     const sub = player.addListener('playbackStatusUpdate', (status) => {
