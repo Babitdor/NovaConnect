@@ -49,6 +49,11 @@ export function CallScreen({
   const vad = useRef<Vad>(startVad());
   const recording = useRef(false);
   const finishing = useRef(false);
+  // How far into the take the last reading was: the detector counts real time, not readings.
+  const lastMs = useRef(0);
+  // What the microphone is hearing, 0 to 1, and whether that has been speech: the proof it works.
+  const [meter, setMeter] = useState(0);
+  const [hearing, setHearing] = useState(false);
 
   const listening = !muted && !busy && !speaking && !denied;
 
@@ -71,6 +76,7 @@ export function CallScreen({
         await recorder.prepareToRecordAsync();
         if (!live) return;
         vad.current = startVad();
+        lastMs.current = 0;
         finishing.current = false;
         recorder.record();
         recording.current = true;
@@ -91,8 +97,17 @@ export function CallScreen({
   // Each level reading: has the user started, or stopped, talking?
   useEffect(() => {
     if (!listening || !recording.current || finishing.current || typeof level.metering !== 'number') return;
-    const step = stepVad(vad.current, level.metering, METER_MS);
+    // Keyed on the take's clock as well as the level: in a quiet moment the level repeats
+    // (often exactly -160 dB), and a detector that only ran on change would never see the
+    // pause that ends a turn.
+    const at = level.durationMillis ?? 0;
+    const elapsed = at - lastMs.current;
+    if (elapsed <= 0) return;
+    lastMs.current = at;
+    const step = stepVad(vad.current, level.metering, elapsed);
     vad.current = step.vad;
+    setMeter(Math.max(0, Math.min(1, (level.metering + 60) / 60)));
+    setHearing(step.vad.speaking && step.vad.quietMs === 0);
     if (!step.done) return;
     finishing.current = true;
     (async () => {
@@ -105,6 +120,7 @@ export function CallScreen({
       } else {
         // Nothing worth sending: listen again.
         vad.current = startVad();
+        lastMs.current = 0;
         finishing.current = false;
         await recorder.prepareToRecordAsync();
         recorder.record();
@@ -113,7 +129,7 @@ export function CallScreen({
     })().catch(() => {
       finishing.current = false;
     });
-  }, [level.metering, listening, recorder, onHeard]);
+  }, [level.metering, level.durationMillis, listening, recorder, onHeard]);
 
   const hangUp = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -130,7 +146,9 @@ export function CallScreen({
         ? `${name} is thinking…`
         : muted
           ? 'Muted'
-          : 'Listening…';
+          : hearing
+            ? 'Hearing you…'
+            : 'Listening…';
 
   return (
     <Modal visible animationType="slide" onRequestClose={hangUp}>
@@ -142,6 +160,11 @@ export function CallScreen({
           <Text accessibilityLiveRegion="polite" style={[type.small, { color: palette.accent, marginTop: 12, textAlign: 'center' }]}>
             {status}
           </Text>
+          {listening ? (
+            <View accessibilityElementsHidden style={[styles.meter, { borderColor: palette.line }]}>
+              <View style={[styles.meterFill, { width: `${Math.round(meter * 100)}%`, backgroundColor: hearing ? palette.accent : palette.live }]} />
+            </View>
+          ) : null}
           {problem ? <Text style={[type.meta, { color: palette.proof, marginTop: 12, textAlign: 'center', paddingHorizontal: 24 }]}>{problem}</Text> : null}
         </View>
         <View style={styles.controls}>
@@ -169,6 +192,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'space-between' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   ring: { width: 132, height: 132, borderRadius: 66, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
+  meter: { width: 160, height: 6, borderWidth: 1, marginTop: 14, justifyContent: 'center' },
+  meterFill: { height: 4 },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
   button: { minWidth: 128, minHeight: 76, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20 },
 });
