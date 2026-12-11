@@ -9,7 +9,8 @@ import { activityLine, activityOf } from '../../lib/items';
 import type { Item } from '../../lib/items';
 import { fonts, type, usePalette } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
-import { Button, Chip } from '../ui';
+import { Icon } from '../Icon';
+import { Button, Chip, IconButton } from '../ui';
 import { SubagentRow, TodoCard, ToolCard } from './ItemRow';
 
 const JOBS_MS = 3000;
@@ -48,7 +49,7 @@ export function ActivityStrip({ computer, taskId, items, jobs }: { computer: Com
         <Text numberOfLines={1} style={[type.meta, styles.grow, { color: busy ? palette.ink : palette.muted }]}>
           {activityLine(activity, jobs)}
         </Text>
-        <Text style={[type.meta, { color: palette.accent }]}>›</Text>
+        <Icon name="chevron-right" size={16} color={palette.accent} />
       </Pressable>
       <ActivitySheet open={open} onClose={() => setOpen(false)} computer={computer} taskId={taskId} activity={activity} />
     </>
@@ -225,7 +226,7 @@ function JobLogs({ computer, job, onBack, onChanged }: { computer: Computer; job
   return (
     <>
       <View style={styles.head}>
-        <Button label="‹ Back" kind="ghost" onPress={onBack} />
+        <IconButton icon="arrow-left" label="Back" onPress={onBack} />
         <Text numberOfLines={1} style={[type.chip, styles.grow, { color: palette.accent }]}>{shown.id.toUpperCase()}</Text>
         <Chip label={status} tone={jobTone(status)} />
       </View>

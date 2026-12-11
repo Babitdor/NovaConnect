@@ -9,6 +9,7 @@ import { diffLines, toolRunSummary, toolSummary } from '../../lib/items';
 import type { Item, ToolItem } from '../../lib/items';
 import { useReducedMotion, useStrike } from '../../lib/motion';
 import { fonts, type, usePalette } from '../../lib/theme';
+import { Icon } from '../Icon';
 import { Markdown } from '../Markdown';
 import { Chip } from '../ui';
 import { ImageView } from './ImageView';
@@ -159,7 +160,7 @@ function ThinkingBlock({ item }: { item: Extract<Item, { kind: 'thinking' }> }) 
       style={[styles.thinking, { borderColor: palette.line }]}
     >
       <View style={styles.row}>
-        {item.active ? <ActivityIndicator size="small" color={palette.live} /> : <Text style={{ color: palette.live }}>◇</Text>}
+        {item.active ? <ActivityIndicator size="small" color={palette.live} /> : <Icon name="cpu" size={14} color={palette.live} />}
         <Text style={[type.chip, { color: palette.live }]}>{item.active ? 'THINKING' : 'REASONED'}</Text>
         {!open ? (
           <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.muted }]}>
@@ -181,7 +182,6 @@ export function ToolCard({ item, computer, taskId }: { item: Extract<Item, { kin
   const [loading, setLoading] = useState(false);
   const failed = item.ok === false;
   const running = !!item.running;
-  const glyph = running ? null : failed ? '✗' : item.ok ? '✓' : '·';
   const tone = failed ? palette.proof : palette.live;
   const output = full ?? item.output ?? '';
   const expandable = !!(item.input || item.output || item.diff);
@@ -208,14 +208,14 @@ export function ToolCard({ item, computer, taskId }: { item: Extract<Item, { kin
         style={styles.toolHead}
       >
         <View style={styles.glyph}>
-          {running ? <ActivityIndicator size="small" color={palette.accent} /> : <Text style={{ color: tone, fontFamily: fonts.monoBold }}>{glyph}</Text>}
+          {running ? <ActivityIndicator size="small" color={palette.accent} /> : <Icon name={failed ? 'x' : item.ok ? 'check' : 'minus'} size={14} color={tone} />}
         </View>
         {item.name ? <Text style={[type.chip, { color: palette.accent }]}>{item.name.toUpperCase()}</Text> : null}
         <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.ink }]}>
           {toolSummary(item)}
         </Text>
         {item.duration != null && !running ? <Text style={[type.meta, { color: palette.muted }]}>{item.duration}s</Text> : null}
-        {expandable ? <Text style={[type.meta, { color: palette.muted }]}>{open ? '−' : '+'}</Text> : null}
+        {expandable ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.muted} /> : null}
       </Pressable>
       {open ? (
         <View style={styles.toolBody}>
@@ -284,7 +284,7 @@ function ToolGroupView({ tools, computer, taskId, strike = false }: { tools: Too
           {summary.running ? (
             <ActivityIndicator size="small" color={palette.accent} />
           ) : (
-            <Text style={{ color: tone, fontFamily: fonts.monoBold }}>{summary.failed ? '✗' : '✓'}</Text>
+            <Icon name={summary.failed ? 'x' : 'check'} size={14} color={tone} />
           )}
         </View>
         <Text style={[type.chip, { color: palette.accent }]}>{`${tools.length} TOOLS`}</Text>
@@ -292,7 +292,7 @@ function ToolGroupView({ tools, computer, taskId, strike = false }: { tools: Too
           {summary.text}
         </Text>
         {summary.seconds ? <Text style={[type.meta, { color: palette.muted }]}>{summary.seconds}s</Text> : null}
-        <Text style={[type.meta, { color: palette.muted }]}>{open ? '▴' : '▾'}</Text>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.muted} />
       </Pressable>
       {open ? (
         <View style={styles.groupBody}>
@@ -319,11 +319,13 @@ export function TodoCard({ item }: { item: Extract<Item, { kind: 'todos' }> }) {
         <Text style={[type.meta, { color: palette.muted }]}>{`${done}/${item.todos.length} done`}</Text>
       </View>
       {item.todos.map((todo, index) => {
-        const glyph = todo.status === 'completed' ? '✓' : todo.status === 'in_progress' ? '▶' : '☐';
+        const glyph = todo.status === 'completed' ? 'check-square' : todo.status === 'in_progress' ? 'play' : 'square';
         const color = todo.status === 'completed' ? palette.muted : todo.status === 'in_progress' ? palette.accent : palette.ink;
         return (
           <View key={index} style={styles.todo}>
-            <Text style={[type.small, { color, width: 18 }]}>{glyph}</Text>
+            <View style={{ width: 22, paddingTop: 3 }}>
+              <Icon name={glyph} size={14} color={color} />
+            </View>
             <Text style={[type.small, styles.grow, { color, textDecorationLine: todo.status === 'completed' ? 'line-through' : 'none' }]}>
               {todo.content}
             </Text>

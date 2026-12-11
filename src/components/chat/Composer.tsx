@@ -11,13 +11,15 @@ import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Command } from '../../lib/api';
 import { matchCommands } from '../../lib/items';
 import { fonts, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
+import { Icon } from '../Icon';
+import { IconButton } from '../ui';
 
 export type Attachment = { uri: string; base64: string };
 export type SendMode = 'send' | 'steer' | 'queue';
@@ -51,7 +53,6 @@ type Props = {
 
 export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onStop, shortcuts = [] }: Props) {
   const palette = usePalette();
-  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
   const [menu, setMenu] = useState(false);
@@ -149,7 +150,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const sendLabel = busy ? '…' : mode === 'steer' ? 'Steer' : mode === 'queue' ? 'Queue' : 'Send';
 
   return (
-    <View style={[styles.wrap, { borderColor: palette.line, paddingBottom: keyboardOpen ? 8 : insets.bottom + 8, backgroundColor: palette.ground }]}>
+    <View style={[styles.wrap, { borderColor: palette.line, paddingBottom: 8, backgroundColor: palette.ground }]}>
       {suggestions.length ? (
         <View style={[styles.suggestions, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {suggestions.map((command) => (
@@ -176,9 +177,10 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               accessibilityRole="button"
               accessibilityLabel={`All ${commands.length} commands`}
               onPress={() => setPaletteOpen(true)}
-              style={[styles.chip, { borderColor: palette.accent, backgroundColor: palette.accent }]}
+              style={[styles.chip, styles.chipRow, { borderColor: palette.accent, backgroundColor: palette.accent }]}
             >
-              <Text style={[type.chip, { color: palette.ground }]}>⌘ ALL</Text>
+              <Icon name="command" size={12} color={palette.ground} />
+              <Text style={[type.chip, { color: palette.ground }]}>ALL</Text>
             </Pressable>
           ) : null}
           {shortcuts.map((shortcut) => (
@@ -227,7 +229,8 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
             onPress={onStop}
             style={[styles.stop, { borderColor: palette.proof }]}
           >
-            <Text style={[type.chip, { color: palette.proof }]}>■ STOP</Text>
+            <Icon name="square" size={13} color={palette.proof} />
+            <Text style={[type.chip, { color: palette.proof }]}>STOP</Text>
           </Pressable>
         </View>
       ) : null}
@@ -243,7 +246,9 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               style={[styles.attachment, { borderColor: palette.line }]}
             >
               <Image source={{ uri: image.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              <Text style={[styles.remove, { backgroundColor: palette.ground, color: palette.accent }]}>✕</Text>
+              <View style={[styles.remove, { backgroundColor: palette.ground }]}>
+                <Icon name="x" size={12} color={palette.accent} />
+              </View>
             </Pressable>
           ))}
         </View>
@@ -262,11 +267,9 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
         <View style={[styles.recording, { borderColor: palette.proof }]}>
           <View style={[styles.dot, { backgroundColor: palette.proof }]} />
           <Text style={[type.small, styles.grow, { color: palette.ink }]}>{`Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Discard voice note" onPress={cancelRecording} style={styles.small}>
-            <Text style={[type.chip, { color: palette.muted }]}>DISCARD</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Send voice note" onPress={toggleRecording} style={[styles.small, { backgroundColor: palette.accent }]}>
-            <Text style={[type.chip, { color: palette.ground }]}>SEND</Text>
+          <IconButton icon="trash-2" label="Discard voice note" tone="muted" onPress={cancelRecording} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Send voice note" onPress={toggleRecording} style={[styles.sendIcon, { backgroundColor: palette.accent }]}>
+            <Icon name="send" size={20} color={palette.ground} />
           </Pressable>
         </View>
       ) : (
@@ -279,7 +282,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               onPress={() => setMenu((value) => !value)}
               style={[styles.icon, { borderColor: palette.line }]}
             >
-              <Text style={[styles.iconText, { color: palette.accent }]}>+</Text>
+              <Icon name="paperclip" size={20} color={palette.accent} />
             </Pressable>
           ) : null}
           <TextInput
@@ -293,7 +296,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           />
           {(code || bot) && !canSend ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} style={[styles.icon, { borderColor: palette.line }]}>
-              <Text style={[styles.iconText, { color: palette.accent }]}>◉</Text>
+              <Icon name="mic" size={20} color={palette.accent} />
             </Pressable>
           ) : (
             <Pressable
@@ -303,11 +306,11 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               disabled={!canSend}
               onPress={() => submit()}
               style={({ pressed }) => [
-                styles.send,
+                styles.sendIcon,
                 canSend || busy ? { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 } : { borderWidth: 1, borderColor: palette.line },
               ]}
             >
-              <Text style={[styles.sendText, { color: canSend || busy ? palette.ground : palette.muted }]}>{sendLabel}</Text>
+              {busy ? <ActivityIndicator color={palette.ground} /> : <Icon name="arrow-up" size={22} color={canSend ? palette.ground : palette.muted} />}
             </Pressable>
           )}
         </View>
@@ -392,10 +395,10 @@ const styles = StyleSheet.create({
   clock: { borderWidth: 1, minHeight: 36, paddingHorizontal: 8, textAlignVertical: 'center', lineHeight: 34 },
   segment: { flexDirection: 'row', gap: 6, flex: 1 },
   segmentButton: { borderWidth: 1, minHeight: 36, paddingHorizontal: 12, justifyContent: 'center' },
-  stop: { borderWidth: 1, minHeight: 36, minWidth: 64, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  stop: { borderWidth: 1, minHeight: 36, minWidth: 64, paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   attachments: { flexDirection: 'row', gap: 8 },
   attachment: { width: 56, height: 56, borderWidth: 1, overflow: 'hidden' },
-  remove: { position: 'absolute', top: 0, right: 0, width: 18, height: 18, textAlign: 'center', fontSize: 11, lineHeight: 18 },
+  remove: { position: 'absolute', top: 0, right: 0, width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   menu: { borderWidth: 1 },
   menuButton: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   note: { paddingHorizontal: 2 },
@@ -403,10 +406,9 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10 },
   small: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
   icon: { width: 44, height: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  iconText: { fontFamily: fonts.monoBold, fontSize: 20, lineHeight: 24 },
   input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
-  send: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' },
-  sendText: { fontFamily: fonts.monoBold, fontSize: 14 },
+  sendIcon: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 2, paddingHorizontal: 16, paddingTop: 14, gap: 10 },
   search: { flex: 0 },

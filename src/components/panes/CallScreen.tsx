@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Icon } from '../Icon';
 import { startVad, stepVad } from '../../lib/vad';
 import type { Vad } from '../../lib/vad';
 import { fonts, type, usePalette } from '../../lib/theme';
@@ -151,9 +152,11 @@ export function CallScreen({
             onPress={() => setMuted((m) => !m)}
             style={[styles.button, { borderColor: palette.accent, backgroundColor: muted ? palette.accent : 'transparent' }]}
           >
+            <Icon name={muted ? 'mic-off' : 'mic'} size={26} color={muted ? palette.ground : palette.accent} />
             <Text style={[type.chip, { color: muted ? palette.ground : palette.accent }]}>{muted ? 'UNMUTE' : 'MUTE'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={hangUp} style={[styles.button, { borderColor: palette.proof, backgroundColor: palette.proof }]}>
+            <Icon name="phone-off" size={26} color={palette.ground} />
             <Text style={[type.chip, { color: palette.ground }]}>END CALL</Text>
           </Pressable>
         </View>
@@ -167,5 +170,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   ring: { width: 132, height: 132, borderRadius: 66, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
-  button: { minWidth: 128, minHeight: 52, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  button: { minWidth: 128, minHeight: 76, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20 },
 });

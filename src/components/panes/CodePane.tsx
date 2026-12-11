@@ -9,7 +9,7 @@ import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
-import { ComputerChip, EmptyPane, useTabComputer } from './shared';
+import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
 
 /**
  * NovaCode: the main session and every /session new tab, each a chip; the
@@ -87,9 +87,9 @@ export function CodePane({ computers }: { computers: Computer[] }) {
 
   return (
     <View style={styles.fill}>
-      <View style={[styles.bar, { borderColor: palette.line }]}>
+      <PaneBar>
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
-      </View>
+      </PaneBar>
       {sessions.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.sessions, { borderColor: palette.line }]} contentContainerStyle={styles.sessionRow}>
           {sessions.map((task) => {
@@ -137,7 +137,6 @@ export function CodePane({ computers }: { computers: Computer[] }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1, zIndex: 10 },
   sessions: { borderBottomWidth: 1, flexGrow: 0 },
   sessionRow: { gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
   session: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, minHeight: 36, paddingHorizontal: 12, maxWidth: 200 },

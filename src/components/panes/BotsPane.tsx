@@ -42,9 +42,9 @@ import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
 import type { Attachment } from '../chat/Composer';
 import { ItemRow, ToolGroup } from '../chat/ItemRow';
-import { Button, Chip } from '../ui';
+import { Button, Chip, IconButton } from '../ui';
 import { BotPanel, BotEditor } from './BotPanels';
-import { ComputerChip, EmptyPane, useTabComputer } from './shared';
+import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
 
 /** NovaDesk's Bots: a list of bots, the chosen one's chat, and its panels. */
 export function BotsPane({ computers }: { computers: Computer[] }) {
@@ -113,48 +113,36 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
 
   return (
     <View style={styles.fill}>
-      <View style={[styles.bar, { borderColor: palette.line }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Bots" onPress={() => setDrawer(true)} style={[styles.square, { borderColor: palette.line }]}>
-          <Text style={[styles.glyph, { color: palette.accent }]}>☰</Text>
-        </Pressable>
-        <View style={styles.grow}>
-          <View style={styles.titleRow}>
-            {bot ? <Avatar bot={bot} /> : null}
-            <Text numberOfLines={1} style={[type.small, styles.grow, { color: palette.ink, fontFamily: fonts.monoBold }]}>
-              {bot?.name ?? 'No bot'}
-              <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>{bot ? (running ? ' · working' : bot.kind === 'room' ? ` · ${bot.members.length} members` : ' · idle') : ''}</Text>
-            </Text>
-          </View>
-          <ComputerChip computer={computer} computers={computers} onChoose={choose} />
+      <PaneBar
+        leading={<IconButton icon="menu" label="Bots" onPress={() => setDrawer(true)} />}
+        actions={
+          bot ? (
+            <>
+              {bot.kind === 'agent' ? (
+                <>
+                  <IconButton icon="phone" label="Call this bot" onPress={() => setCall(true)} />
+                  <IconButton
+                    icon="shield"
+                    label="Auto-approve this bot's tool and app requests"
+                    selected={!!bot.autoApprove}
+                    onPress={() => setAutoApprove(computer, bot, !bot.autoApprove).then(load, fail)}
+                  />
+                </>
+              ) : null}
+              <IconButton icon="more-horizontal" label="Bot details" onPress={() => setPanel(true)} />
+            </>
+          ) : null
+        }
+      >
+        <View style={styles.titleRow}>
+          {bot ? <Avatar bot={bot} /> : null}
+          <Text numberOfLines={1} style={[type.small, styles.grow, { color: palette.ink, fontFamily: fonts.monoBold }]}>
+            {bot?.name ?? 'No bot'}
+            <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>{bot ? (running ? ' · working' : bot.kind === 'room' ? ` · ${bot.members.length} members` : ' · idle') : ''}</Text>
+          </Text>
         </View>
-        {bot?.kind === 'agent' ? (
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel="Call this bot"
-            accessibilityState={{ checked: call }}
-            onPress={() => setCall((on) => !on)}
-            style={[styles.square, { borderColor: call ? palette.accent : palette.line, backgroundColor: call ? palette.accent : 'transparent' }]}
-          >
-            <Text style={[type.chip, { color: call ? palette.ground : palette.accent }]}>CALL</Text>
-          </Pressable>
-        ) : null}
-        {bot?.kind === 'agent' ? (
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel="Auto-approve this bot's tool and app requests"
-            accessibilityState={{ checked: !!bot.autoApprove }}
-            onPress={() => setAutoApprove(computer, bot, !bot.autoApprove).then(load, fail)}
-            style={[styles.square, { borderColor: bot.autoApprove ? palette.accent : palette.line, backgroundColor: bot.autoApprove ? palette.accent : 'transparent' }]}
-          >
-            <Text style={[type.chip, { color: bot.autoApprove ? palette.ground : palette.accent }]}>AUTO</Text>
-          </Pressable>
-        ) : null}
-        {bot ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Bot details" onPress={() => setPanel(true)} style={[styles.square, { borderColor: palette.line }]}>
-            <Text style={[styles.glyph, { color: palette.accent }]}>⋯</Text>
-          </Pressable>
-        ) : null}
-      </View>
+        <ComputerChip computer={computer} computers={computers} onChoose={choose} />
+      </PaneBar>
       {bot && roster ? (
         <BotChat key={`${computer.id}:${bot.id}:${bot.generation}`} computer={computer} bot={bot} running={running} call={call} onEndCall={() => setCall(false)} onChanged={load} onError={fail} />
       ) : (
@@ -606,7 +594,7 @@ function BotDrawer({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityHint="Long-press for new chat, edit and delete"
+                  accessibilityHint="Opens this bot's chat"
                   onPress={() => onSelect(b.id)}
                   onLongPress={() => {
                     Haptics.selectionAsync().catch(() => {});
@@ -617,14 +605,15 @@ function BotDrawer({
                   <Avatar bot={b} size={18} />
                   <View style={styles.grow}>
                     <Text numberOfLines={1} style={[type.small, { color: palette.ink }]}>
-                      {b.primary ? '◆ ' : ''}
                       {b.name}
+                      {b.primary ? ' ★' : ''}
                     </Text>
                     <Text numberOfLines={1} style={[type.meta, { color: palette.muted }]}>
                       {b.kind === 'room' ? `Group · ${b.members.length} members` : b.label || b.description || 'Bot'}
                     </Text>
                   </View>
                   {needsYou(b.id) ? <Chip label="needs you" tone="proof" /> : working ? <Chip label="working" tone="live" /> : null}
+                  <IconButton icon="more-vertical" label={`Actions for ${b.name}`} bordered={false} tone="muted" onPress={() => setActing(acting === b.id ? null : b.id)} />
                 </Pressable>
                 {acting === b.id ? (
                   <View style={[styles.actions, styles.rowActions, { borderColor: palette.line }]}>
@@ -648,8 +637,6 @@ export const styles = StyleSheet.create({
   grow: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', gap: 12, padding: 24 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, zIndex: 10 },
-  square: { minWidth: 44, height: 44, paddingHorizontal: 6, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  glyph: { fontFamily: fonts.monoBold, fontSize: 18 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   log: { padding: 14, gap: 10, flexGrow: 1 },
   note: { paddingHorizontal: 14, paddingBottom: 4 },

@@ -25,6 +25,7 @@ import { useElapsed } from '../../lib/useElapsed';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { Markdown } from '../Markdown';
 import { ActivityStrip } from './Activity';
+import { Icon } from '../Icon';
 import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
@@ -265,7 +266,8 @@ export function Conversation({
             onPress={jumpToLatest}
             style={({ pressed }) => [styles.jump, { borderColor: palette.accent, backgroundColor: palette.ground, opacity: pressed ? 0.8 : 1 }]}
           >
-            <Text style={[type.chip, { color: palette.accent }]}>↓ LATEST</Text>
+            <Icon name="arrow-down" size={14} color={palette.accent} />
+            <Text style={[type.chip, { color: palette.accent }]}>LATEST</Text>
           </Pressable>
         ) : null}
       </View>
@@ -385,7 +387,7 @@ const styles = StyleSheet.create({
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 80, paddingHorizontal: 24 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 12, minHeight: 40 },
   dot: { width: 8, height: 8 },
-  jump: { position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, justifyContent: 'center' },
+  jump: { position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   approval: { borderWidth: 2, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
   approvalText: { maxHeight: 200 },
   approvalActions: { flexDirection: 'row', gap: 8 },

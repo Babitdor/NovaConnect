@@ -4,21 +4,23 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Icon } from '../components/Icon';
+import type { IconName } from '../components/Icon';
 import { BotsPane } from '../components/panes/BotsPane';
 import { CodePane } from '../components/panes/CodePane';
 import { DeskPane } from '../components/panes/DeskPane';
-import { HeaderButton } from '../components/ui';
 import { capabilitiesOf } from '../lib/api';
 import { onOpened, registerPush, taken } from '../lib/notify';
 import { useSession } from '../lib/session';
+import { useKeyboardHeight } from '../lib/useKeyboard';
 import { getItem, setItem } from '../lib/storage';
-import { fonts, type, usePalette } from '../lib/theme';
+import { type, usePalette } from '../lib/theme';
 
 type Tab = 'code' | 'desk' | 'bots';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'code', label: 'NovaCode' },
-  { id: 'desk', label: 'NovaDesk' },
-  { id: 'bots', label: 'Bots' },
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'code', label: 'NovaCode', icon: 'terminal' },
+  { id: 'desk', label: 'NovaDesk', icon: 'monitor' },
+  { id: 'bots', label: 'Bots', icon: 'message-circle' },
 ];
 const KEY = 'novaconnect.tab';
 
@@ -26,6 +28,7 @@ const KEY = 'novaconnect.tab';
 export default function Home() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
   const { computers, setHostOf, ready } = useSession();
   const [tab, setTab] = useState<Tab | null>(null);
   // A pane stays mounted once opened, so switching back keeps its place.
@@ -79,27 +82,6 @@ export default function Home() {
   return (
     <View style={[styles.fill, { backgroundColor: palette.ground }]}>
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.header, { paddingTop: insets.top + 4, borderColor: palette.line }]}>
-        <View style={styles.tabs} accessibilityRole="tablist">
-          {tabs.map(({ id, label }) => {
-            const on = id === active;
-            const count = id === 'code' ? code.length : desk.length;
-            return (
-              <Pressable
-                key={id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${label}, ${count} ${count === 1 ? 'computer' : 'computers'}`}
-                onPress={() => choose(id)}
-                style={[styles.tab, { borderColor: on ? palette.accent : 'transparent' }]}
-              >
-                <Text style={[styles.tabText, tabs.length > 2 && styles.tabTight, { color: on ? palette.ink : palette.muted, fontFamily: fonts.display }]}>{label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <HeaderButton label="Settings" onPress={() => router.push('/settings')} />
-      </View>
       {shown('code') ? (
         <View style={[styles.fill, active !== 'code' && styles.hidden]}>
           <CodePane computers={code} />
@@ -116,6 +98,32 @@ export default function Home() {
         </View>
       ) : null}
       {!computers.length ? <Text style={[type.small, styles.none, { color: palette.muted }]}>No computers paired yet.</Text> : null}
+      {/* The keyboard takes the bar's place: the composer needs the room. */}
+      {keyboard > 0 ? null : (
+        <View accessibilityRole="tablist" style={[styles.tabbar, { paddingBottom: insets.bottom, borderColor: palette.line, backgroundColor: palette.ground }]}>
+          {tabs.map(({ id, label, icon }) => {
+            const on = id === active;
+            const count = id === 'code' ? code.length : desk.length;
+            return (
+              <Pressable
+                key={id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${label}, ${count} ${count === 1 ? 'computer' : 'computers'}`}
+                onPress={() => choose(id)}
+                style={[styles.tab, { borderColor: on ? palette.accent : 'transparent' }]}
+              >
+                <Icon name={icon} size={22} color={on ? palette.accent : palette.muted} />
+                <Text style={[type.chip, { color: on ? palette.ink : palette.muted }]}>{label.toUpperCase()}</Text>
+              </Pressable>
+            );
+          })}
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings')} style={[styles.tab, { borderColor: 'transparent' }]}>
+            <Icon name="settings" size={22} color={palette.muted} />
+            <Text style={[type.chip, { color: palette.muted }]}>SETTINGS</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -123,10 +131,8 @@ export default function Home() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: 'none' },
-  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 12, borderBottomWidth: 1 },
-  tabs: { flexDirection: 'row', gap: 18 },
-  tab: { borderBottomWidth: 2, paddingBottom: 6, minHeight: 44, justifyContent: 'flex-end' },
-  tabText: { fontSize: 26, lineHeight: 30, letterSpacing: -0.3 },
-  tabTight: { fontSize: 22, lineHeight: 26 },
+  tabbar: { flexDirection: 'row', borderTopWidth: 1 },
+  // A 2px plate edge marks the open tab; the whole cell is the touch target.
+  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 3, borderTopWidth: 2, marginTop: -1 },
   none: { textAlign: 'center', padding: 12 },
 });

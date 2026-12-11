@@ -11,8 +11,8 @@ import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
-import { Button, Chip } from '../ui';
-import { ComputerChip, EmptyPane, useTabComputer } from './shared';
+import { Button, Chip, IconButton } from '../ui';
+import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
 
 const AGENTS: { id: string; name: string }[] = [
   { id: '', name: 'Default' },
@@ -90,31 +90,20 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
 
   return (
     <View style={styles.fill}>
-      <View style={[styles.bar, { borderColor: palette.line }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Tasks"
-          accessibilityState={{ expanded: drawer }}
-          onPress={() => setDrawer(true)}
-          style={[styles.menuButton, { borderColor: palette.line }]}
-        >
-          <Text style={[styles.burger, { color: palette.accent }]}>☰</Text>
-        </Pressable>
-        <View style={styles.grow}>
-          <Text numberOfLines={1} style={[type.small, { color: palette.ink, fontFamily: fonts.monoBold }]}>
-            {task?.title || 'No task'}
-            {task ? (
-              <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>
-                {` · ${task.workspace ? folderName(task.workspace) : openFolder ? folderName(openFolder) : 'no folder'}`}
-              </Text>
-            ) : null}
-          </Text>
-          <ComputerChip computer={computer} computers={computers} onChoose={choose} />
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="New task" onPress={() => setComposing(true)} style={[styles.menuButton, { borderColor: palette.line }]}>
-          <Text style={[styles.burger, { color: palette.accent }]}>+</Text>
-        </Pressable>
-      </View>
+      <PaneBar
+        leading={<IconButton icon="menu" label="Tasks" onPress={() => setDrawer(true)} />}
+        actions={<IconButton icon="plus" label="New task" onPress={() => setComposing(true)} />}
+      >
+        <Text numberOfLines={1} style={[type.small, { color: palette.ink, fontFamily: fonts.monoBold }]}>
+          {task?.title || 'No task'}
+          {task ? (
+            <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>
+              {` · ${task.workspace ? folderName(task.workspace) : openFolder ? folderName(openFolder) : 'no folder'}`}
+            </Text>
+          ) : null}
+        </Text>
+        <ComputerChip computer={computer} computers={computers} onChoose={choose} />
+      </PaneBar>
       {taskId ? (
         <Conversation
           key={`${computer.id}:${taskId}`}
@@ -436,9 +425,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', padding: 24 },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, zIndex: 10 },
-  menuButton: { width: 44, height: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  burger: { fontFamily: fonts.monoBold, fontSize: 18 },
   drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 2, paddingHorizontal: 14, gap: 12 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   newButton: { borderWidth: 1, minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' },

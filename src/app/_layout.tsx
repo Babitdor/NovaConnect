@@ -10,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { iconFonts } from '../components/Icon';
 import { SessionProvider, useSession } from '../lib/session';
 import { ThemeProvider, fonts, useTheme } from '../lib/theme';
 
@@ -56,6 +57,7 @@ export default function RootLayout() {
     GeistMono_400Regular,
     GeistMono_500Medium,
     GeistMono_600SemiBold,
+    ...iconFonts,
   });
 
   return (

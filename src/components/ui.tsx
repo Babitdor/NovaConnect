@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
+import { Icon } from './Icon';
+import type { IconName } from './Icon';
 import { useStrike } from '../lib/motion';
 import type { StrikeSize } from '../lib/motion';
 import { type, usePalette } from '../lib/theme';
@@ -143,6 +145,60 @@ export function HeaderButton({ label, onPress, tone = 'accent', accessibilityLab
   );
 }
 
+/**
+ * A square icon control with the standard 44px hit area. `selected` is a toggle that is on
+ * (filled plate); `dot` marks something waiting. The label is required: it is the only
+ * name a screen reader gets.
+ */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  selected,
+  tone = 'accent',
+  dot = false,
+  bordered = true,
+  disabled = false,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  /** Set for a toggle: true is on. Leave out for a plain button. */
+  selected?: boolean;
+  tone?: 'accent' | 'proof' | 'muted';
+  dot?: boolean;
+  bordered?: boolean;
+  disabled?: boolean;
+}) {
+  const palette = usePalette();
+  const color = disabled ? palette.muted : selected ? palette.ground : palette[tone];
+  return (
+    <Pressable
+      accessibilityRole={selected === undefined ? 'button' : 'switch'}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, ...(selected === undefined ? {} : { checked: selected }) }}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={() => {
+        Haptics.selectionAsync().catch(() => {});
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.iconButton,
+        {
+          borderColor: selected ? palette.accent : tone === 'proof' ? palette.proof : palette.line,
+          borderWidth: bordered || selected ? 1 : 0,
+          backgroundColor: selected ? palette.accent : 'transparent',
+          opacity: pressed ? 0.7 : 1,
+        },
+      ]}
+    >
+      <Icon name={icon} size={20} color={color} />
+      {dot ? <View style={[styles.iconDot, { backgroundColor: palette.proof, borderColor: palette.ground }]} /> : null}
+    </Pressable>
+  );
+}
+
 export function Rule() {
   const palette = usePalette();
   return <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: palette.line }} />;
@@ -154,5 +210,7 @@ const styles = StyleSheet.create({
   chip: { alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1 },
   dot: { width: 8, height: 8 },
   button: { minHeight: 44, minWidth: 44, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  iconDot: { position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderWidth: 1.5 },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
 });

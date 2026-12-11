@@ -35,15 +35,17 @@ import { b64d } from '../../lib/crypto';
 import { type, usePalette } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
 import { Markdown } from '../Markdown';
-import { Button, Chip } from '../ui';
+import { Icon } from '../Icon';
+import type { IconName } from '../Icon';
+import { Button, Chip, IconButton } from '../ui';
 import { Small, styles as shared } from './BotsPane';
 
 type Tab = 'screen' | 'work' | 'files' | 'apps';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'screen', label: 'Screen' },
-  { id: 'work', label: 'Work' },
-  { id: 'files', label: 'Files' },
-  { id: 'apps', label: 'Apps' },
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'screen', label: 'Screen', icon: 'monitor' },
+  { id: 'work', label: 'Work', icon: 'check-square' },
+  { id: 'files', label: 'Files', icon: 'folder' },
+  { id: 'apps', label: 'Apps', icon: 'grid' },
 ];
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -77,13 +79,25 @@ export function BotPanel({
           <Text numberOfLines={1} style={[type.title, shared.grow, { color: palette.ink }]}>
             {bot.name}
           </Text>
-          <Small label="Profile" onPress={onEdit} />
-          <Small label="Close" onPress={onClose} />
+          <IconButton icon="user" label="Edit profile" onPress={onEdit} />
+          <IconButton icon="x" label="Close" onPress={onClose} />
         </View>
         <View style={[styles.tabs, { borderColor: palette.line }]} accessibilityRole="tablist">
-          {tabs.map((t) => (
-            <Small key={t.id} label={t.label} on={tab === t.id} onPress={() => setTab(t.id)} />
-          ))}
+          {tabs.map((t) => {
+            const on = tab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                onPress={() => setTab(t.id)}
+                style={[styles.panelTab, { borderColor: on ? palette.accent : 'transparent' }]}
+              >
+                <Icon name={t.icon} size={18} color={on ? palette.accent : palette.muted} />
+                <Text style={[type.chip, { color: on ? palette.ink : palette.muted }]}>{t.label.toUpperCase()}</Text>
+              </Pressable>
+            );
+          })}
         </View>
         {open && tab === 'screen' ? <ScreenTab computer={computer} bot={bot} /> : null}
         {open && tab === 'work' ? <WorkTab computer={computer} bot={bot} roster={roster} onChanged={onChanged} /> : null}
@@ -699,7 +713,8 @@ export function BotEditor({
 }
 
 const styles = StyleSheet.create({
-  tabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1 },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1 },
+  panelTab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3, borderBottomWidth: 2, marginBottom: -1 },
   body: { padding: 14, gap: 12 },
   gap: { gap: 6 },
   item: { borderWidth: 1, padding: 10, gap: 6 },
