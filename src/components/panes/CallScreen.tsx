@@ -1,13 +1,13 @@
 import { File } from 'expo-file-system';
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../Icon';
-import { startVad, stepVad } from '../../lib/vad';
+import { MIN_SPEECH_MS, startVad, stepVad } from '../../lib/vad';
 import type { Vad } from '../../lib/vad';
 import { fonts, type, usePalette } from '../../lib/theme';
 
@@ -54,6 +54,11 @@ export function CallScreen({
   // What the microphone is hearing, 0 to 1, and whether that has been speech: the proof it works.
   const [meter, setMeter] = useState(0);
   const [hearing, setHearing] = useState(false);
+  // Enough speech has been heard to send: "Send now" shows, whatever the detector decides.
+  const [heard, setHeard] = useState(false);
+  const [fault, setFault] = useState('');
+  // Bumped to listen again after a take that was dropped or could not be read.
+  const [round, setRound] = useState(0);
 
   const listening = !muted && !busy && !speaking && !denied;
 
@@ -78,10 +83,13 @@ export function CallScreen({
         vad.current = startVad();
         lastMs.current = 0;
         finishing.current = false;
+        setHeard(false);
+        setHearing(false);
         recorder.record();
         recording.current = true;
       } catch {
         recording.current = false;
+        setFault('The microphone could not start. Mute and unmute to try again.');
       }
     };
     if (listening) void begin();
@@ -92,7 +100,31 @@ export function CallScreen({
         recorder.stop().catch(() => {});
       }
     };
-  }, [listening, recorder]);
+  }, [listening, recorder, round]);
+
+  // End the take. Sent when it held speech; otherwise (or if it cannot be read) listen again.
+  const finish = useCallback(
+    async (spoke: boolean) => {
+      if (finishing.current) return;
+      finishing.current = true;
+      recording.current = false;
+      try {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (spoke && uri) {
+          Haptics.selectionAsync().catch(() => {});
+          setFault('');
+          onHeard(await new File(uri).base64());
+          return;
+        }
+      } catch {
+        setFault('That recording could not be read. Listening again.');
+      }
+      finishing.current = false;
+      setRound((r) => r + 1);
+    },
+    [recorder, onHeard],
+  );
 
   // Each level reading: has the user started, or stopped, talking?
   useEffect(() => {
@@ -108,28 +140,9 @@ export function CallScreen({
     vad.current = step.vad;
     setMeter(Math.max(0, Math.min(1, (level.metering + 60) / 60)));
     setHearing(step.vad.speaking && step.vad.quietMs === 0);
-    if (!step.done) return;
-    finishing.current = true;
-    (async () => {
-      recording.current = false;
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (step.spoke && uri) {
-        Haptics.selectionAsync().catch(() => {});
-        onHeard(await new File(uri).base64());
-      } else {
-        // Nothing worth sending: listen again.
-        vad.current = startVad();
-        lastMs.current = 0;
-        finishing.current = false;
-        await recorder.prepareToRecordAsync();
-        recorder.record();
-        recording.current = true;
-      }
-    })().catch(() => {
-      finishing.current = false;
-    });
-  }, [level.metering, level.durationMillis, listening, recorder, onHeard]);
+    setHeard(step.vad.spokeMs >= MIN_SPEECH_MS);
+    if (step.done) void finish(step.spoke);
+  }, [level.metering, level.durationMillis, listening, recorder, finish]);
 
   const hangUp = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -165,9 +178,16 @@ export function CallScreen({
               <View style={[styles.meterFill, { width: `${Math.round(meter * 100)}%`, backgroundColor: hearing ? palette.accent : palette.live }]} />
             </View>
           ) : null}
+          {fault && !problem ? <Text style={[type.meta, { color: palette.proof, marginTop: 12, textAlign: 'center', paddingHorizontal: 24 }]}>{fault}</Text> : null}
           {problem ? <Text style={[type.meta, { color: palette.proof, marginTop: 12, textAlign: 'center', paddingHorizontal: 24 }]}>{problem}</Text> : null}
         </View>
         <View style={styles.controls}>
+          {listening && heard ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Send what you said now" onPress={() => void finish(true)} style={[styles.button, { borderColor: palette.accent, backgroundColor: palette.accent }]}>
+              <Icon name="send" size={26} color={palette.ground} />
+              <Text style={[type.chip, { color: palette.ground }]}>SEND NOW</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="Mute"

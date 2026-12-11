@@ -35,6 +35,7 @@ import { useHostError } from '../../lib/useHostError';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
 import { afterSend } from '../../lib/afterSend';
+import { pieces } from '../../lib/sentences';
 import { newId } from '../../lib/crypto';
 import { onOpened, taken } from '../../lib/notify';
 import { CallScreen } from './CallScreen';
@@ -259,7 +260,8 @@ function BotChat({
     queue.current = run.catch(() => {});
     return run;
   }, [pullOnce]);
-  usePoll(pull, running ? 1500 : 4000);
+  // In a call the reply is waited for, so look often.
+  usePoll(pull, call ? 700 : running ? 1500 : 4000);
 
   // Call: the bot's new replies are read aloud, one after another.
   const heard = useRef<number | null>(null);
@@ -271,7 +273,7 @@ function BotChat({
   useEffect(() => {
     if (!call || !loaded) {
       heard.current = null;
-      Speech.stop();
+      hush();
       return;
     }
     if (heard.current === null) heard.current = view.items.length;
@@ -396,17 +398,32 @@ function BotChat({
   );
 }
 
-/** One reply aloud: the bot's NovaDesk voice when it has one, else the phone's. */
-async function say(computer: Computer, botId: string, text: string): Promise<void> {
+// Bumped to cut off whatever is being spoken (call ended, bot changed).
+let saying = 0;
+export const hush = () => {
+  saying += 1;
+  Speech.stop();
+};
+
+type Voice = { uri: string } | null;
+
+/** One piece of a reply in the bot's NovaDesk voice, ready to play; null when it has none. */
+async function voiceFor(computer: Computer, botId: string, text: string, slot: number): Promise<Voice> {
   const audio = await botSpeech(computer, botId, text).catch(() => null);
-  if (!audio) {
+  if (!audio) return null;
+  // Two files, taken in turn: the next piece is written while this one plays.
+  const file = new File(Paths.cache, `bot-reply-${slot % 2}.${audio.mime === 'audio/mpeg' ? 'mp3' : audio.mime === 'audio/ogg' ? 'ogg' : 'wav'}`);
+  await file.write(audio.data, { encoding: 'base64' });
+  return { uri: file.uri };
+}
+
+async function play(voice: Voice, text: string): Promise<void> {
+  if (!voice) {
     await new Promise<void>((done) => Speech.speak(text, { onDone: done, onStopped: done, onError: () => done() }));
     return;
   }
-  const file = new File(Paths.cache, `bot-reply.${audio.mime === 'audio/mpeg' ? 'mp3' : audio.mime === 'audio/ogg' ? 'ogg' : 'wav'}`);
-  await file.write(audio.data, { encoding: 'base64' });
   await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-  const player = createAudioPlayer({ uri: file.uri });
+  const player = createAudioPlayer({ uri: voice.uri });
   await new Promise<void>((done) => {
     const sub = player.addListener('playbackStatusUpdate', (status) => {
       if (status.didJustFinish) {
@@ -417,6 +434,23 @@ async function say(computer: Computer, botId: string, text: string): Promise<voi
     player.play();
   });
   player.remove();
+}
+
+/**
+ * One reply aloud: the bot's NovaDesk voice when it has one, else the phone's. Spoken a
+ * sentence or two at a time, the next made and fetched while the last plays, so the
+ * first words start after one short piece, not after the whole reply has crossed the relay.
+ */
+async function say(computer: Computer, botId: string, text: string): Promise<void> {
+  const mine = saying;
+  const parts = pieces(text);
+  let next = voiceFor(computer, botId, parts[0] ?? text, 0);
+  for (let i = 0; i < parts.length && saying === mine; i += 1) {
+    const ready = await next;
+    if (i + 1 < parts.length) next = voiceFor(computer, botId, parts[i + 1], i + 1);
+    if (saying !== mine) return;
+    await play(ready, parts[i]);
+  }
 }
 
 function CardStrip({ card, bot, computer, act, onAnswer }: { card: Card; bot: Bot; computer: Computer; act: (work: Promise<unknown>) => Promise<void>; onAnswer: (text: string) => void }) {
