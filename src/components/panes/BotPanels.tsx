@@ -30,6 +30,7 @@ import {
   startComputer,
   voices,
 } from '../../lib/bots';
+import { filesIn, libraryRows } from '../../lib/library';
 import type { App, Bot, Frame, LibraryFile, Note, PolicyMode, Roster, Routine, RoutineSpec, ScreenStatus, Skill } from '../../lib/bots';
 import { b64d } from '../../lib/crypto';
 import { type, usePalette } from '../../lib/theme';
@@ -346,11 +347,19 @@ const TEXT_FILE = /\.(txt|md|markdown|json|csv|tsv|log|ya?ml|toml|xml|html?|css|
 const IMAGE_FILE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
+/** A copy of `set` with `name` added, or taken out if it was there. */
+function toggled(set: ReadonlySet<string>, name: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(name)) next.add(name);
+  return next;
+}
+
 /** The Library the bot saves into, its memory notes and its skills. */
 function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   const palette = usePalette();
   const { note, act } = useNote();
   const [files, setFiles] = useState<LibraryFile[]>([]);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [notes, setNotes] = useState<Note[]>([]);
   const [skillList, setSkills] = useState<Skill[]>([]);
   const [open, setOpen] = useState<{ name: string; text?: string; image?: string } | null>(null);
@@ -414,17 +423,34 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   return (
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <Text style={[type.chip, { color: palette.muted }]}>LIBRARY</Text>
-      {files.map((file) => (
-        <Pressable key={file.name} accessibilityRole="button" onPress={() => void view(file)} style={[styles.item, shared.titleRow, { borderColor: palette.line }]}>
-          <View style={shared.grow}>
+      {libraryRows(files, closed).map(({ file, depth, label }) =>
+        file.dir ? (
+          <Pressable
+            key={file.name}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: !closed.has(file.name) }}
+            onPress={() => setClosed((current) => toggled(current, file.name))}
+            style={[styles.item, { borderColor: palette.line, marginLeft: depth * 14 }]}
+          >
             <Text numberOfLines={1} style={[type.small, { color: palette.ink }]}>
-              {file.name}
+              {closed.has(file.name) ? '▸' : '▾'} {label}/
             </Text>
-            <Text style={[type.meta, { color: palette.muted }]}>{size(file.size)}</Text>
-          </View>
-          <Small label="Delete" danger onPress={() => void act(deleteLibraryFile(computer, bot.id, file.name), load)} />
-        </Pressable>
-      ))}
+            <Text style={[type.meta, { color: palette.muted }]}>
+              {filesIn(files, file.name)} file{filesIn(files, file.name) === 1 ? '' : 's'}
+            </Text>
+          </Pressable>
+        ) : (
+          <Pressable key={file.name} accessibilityRole="button" onPress={() => void view(file)} style={[styles.item, shared.titleRow, { borderColor: palette.line, marginLeft: depth * 14 }]}>
+            <View style={shared.grow}>
+              <Text numberOfLines={1} style={[type.small, { color: palette.ink }]}>
+                {label}
+              </Text>
+              <Text style={[type.meta, { color: palette.muted }]}>{size(file.size)}</Text>
+            </View>
+            <Small label="Delete" danger onPress={() => void act(deleteLibraryFile(computer, bot.id, file.name), load)} />
+          </Pressable>
+        ),
+      )}
       {!files.length ? <Text style={[type.small, { color: palette.muted }]}>Files {bot.name} saves show up here.</Text> : null}
       <View style={shared.titleRow}>
         <Text style={[type.chip, shared.grow, { color: palette.muted }]}>MEMORY</Text>

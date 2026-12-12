@@ -45,7 +45,8 @@ export type InterruptReply =
   | { kind: 'plan'; approve: boolean; feedback?: string }
   | { kind: 'question'; answer: string; selectedIndex: number | null };
 export type ScreenStatus = { phase?: string; stage?: string; error?: string; manual?: boolean; paused?: boolean; elapsed_seconds?: number };
-export type LibraryFile = { name: string; size: number; modified: number };
+/** `name` is the path inside the Library (`notes/a.txt`); `dir` marks a folder. */
+export type LibraryFile = { name: string; size: number; modified: number; dir?: boolean };
 export type Note = { name: string; text: string };
 export type Skill = { slug: string; description: string; body: string };
 export type App = { slug: string; name: string; description?: string };
@@ -101,7 +102,7 @@ export type Frame = { data: string; width: number; height: number };
 export const screenFrame = async (p: Computer, id: string): Promise<Frame> =>
   whole(p, await call<Blob & { width: number; height: number }>(p, 'bot_frame', { id }));
 
-export const library = (p: Computer, id: string) => call<LibraryFile[]>(p, 'bot_library', { id });
+export const library = (p: Computer, id: string) => call<LibraryFile[]>(p, 'bot_library', { id, tree: true });
 export const readLibraryFile = async (p: Computer, id: string, name: string) => (await whole(p, await call<Blob>(p, 'bot_library_read', { id, name }))).data;
 export const deleteLibraryFile = (p: Computer, id: string, name: string) => call(p, 'bot_library_delete', { id, name });
 export const memory = (p: Computer, id: string) => call<Note[]>(p, 'bot_memory', { id });
