@@ -11,7 +11,7 @@
 export type Vad = { recent: number[]; speaking: boolean; peak: number; spokeMs: number; quietMs: number; totalMs: number };
 
 export const CALIBRATE_MS = 400;
-export const SILENCE_MS = 900; // this long quiet after speech ends your turn
+export const SILENCE_MS = 700; // this long quiet after speech ends your turn
 export const MIN_SPEECH_MS = 300; // shorter than this is a cough, not a turn
 export const MAX_TURN_MS = 20_000; // a turn that never goes quiet is sent anyway
 const WINDOW = 30; // readings kept for the room's noise, about 3 s

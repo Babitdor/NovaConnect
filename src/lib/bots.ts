@@ -26,7 +26,7 @@ export type Bot = {
   /** Tool, plan and app requests are allowed without asking; questions still wait. */
   autoApprove?: boolean;
 };
-export type RoutineSpec = { kind: 'once' } | { kind: 'daily'; time: string; weekdays: boolean } | { kind: 'every'; minutes: number };
+export type RoutineSpec = { kind: 'once' } | { kind: 'daily'; time: string; weekdays: boolean } | { kind: 'every'; minutes: number } | { kind: 'webhook'; secret: string };
 export type Routine = { id: string; botId: string; name: string; prompt: string; spec: RoutineSpec; nextAt: number; enabled: boolean };
 export type BotTask = { id: string; botId: string; title: string; state: 'working' | 'needs_input' | 'done'; note: string; updatedAt: number };
 export type PolicyMode = 'always_allow' | 'needs_approval' | 'blocked';
@@ -130,6 +130,7 @@ export const botRows = (p: Computer, id: string, offset: number) => call<RowsPag
 export function describeSpec(spec: RoutineSpec): string {
   if (spec.kind === 'once') return 'Once';
   if (spec.kind === 'every') return `Every ${spec.minutes} min`;
+  if (spec.kind === 'webhook') return 'When its webhook is called';
   return `${spec.weekdays ? 'Weekdays' : 'Daily'} at ${spec.time}`;
 }
 

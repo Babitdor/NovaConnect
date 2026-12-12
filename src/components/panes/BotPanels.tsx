@@ -324,7 +324,7 @@ function WorkTab({ computer, bot, roster, onChanged }: { computer: Computer; bot
           <Text style={[type.small, { color: palette.ink }]}>{routine.name}</Text>
           <Text style={[type.meta, { color: palette.muted }]}>
             {describeSpec(routine.spec)}
-            {routine.enabled ? ` · next ${new Date(routine.nextAt).toLocaleString()}` : ' · off'}
+            {!routine.enabled ? ' · off' : routine.spec.kind === 'webhook' ? ' · waiting for a call' : ` · next ${new Date(routine.nextAt).toLocaleString()}`}
           </Text>
           <Text numberOfLines={3} style={[type.meta, { color: palette.ink }]}>
             {routine.prompt}
