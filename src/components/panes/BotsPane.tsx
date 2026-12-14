@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardScroll } from '../KeyboardScroll';
 import type { Computer } from '../../lib/api';
 import {
   AVATAR,
@@ -619,7 +620,7 @@ function BotDrawer({
           style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
         />
         {note ? <Text style={[type.meta, { color: palette.proof }]}>{note}</Text> : null}
-        <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+        <KeyboardScroll contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
           {bots.map((b) => {
             const on = b.id === current;
             const working = roster?.running.includes(b.id);
@@ -660,7 +661,7 @@ function BotDrawer({
             );
           })}
           {!bots.length ? <Text style={[type.small, { color: palette.muted }]}>{q ? 'No bot matches.' : 'No bots yet.'}</Text> : null}
-        </ScrollView>
+        </KeyboardScroll>
       </View>
     </Modal>
   );

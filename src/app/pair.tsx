@@ -5,16 +5,15 @@ import * as Haptics from 'expo-haptics';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Linking,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
+import { Input } from '../components/Input';
+import { KeyboardScroll } from '../components/KeyboardScroll';
 import { Button, Chip, DieHeader, Plate } from '../components/ui';
 import { hostOf, initialize } from '../lib/api';
 import type { LocalComputer } from '../lib/api';
@@ -133,11 +132,8 @@ export default function Pair() {
   const blocked = permission && !permission.granted && !permission.canAskAgain;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: palette.ground }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1, backgroundColor: palette.ground }}>
+      <KeyboardScroll contentContainerStyle={styles.content}>
         <DieHeader die="00" title="Pairing" caption="One code pairs this phone with one computer." />
         {confirming ? (
           <Plate>
@@ -194,7 +190,7 @@ export default function Pair() {
         {confirming ? null : (
         <Plate index={1}>
           <Text style={[type.chip, { color: palette.accent }]}>OR PASTE THE PAIRING LINK</Text>
-          <TextInput
+          <Input
             value={link}
             onChangeText={setLink}
             placeholder="novaconnect://pair?… or http://…/#token=…"
@@ -217,8 +213,8 @@ export default function Pair() {
             {status}
           </Text>
         ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScroll>
+    </View>
   );
 }
 

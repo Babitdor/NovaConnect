@@ -8,7 +8,8 @@ import { callTool, type Computer } from './api';
 /**
  * Notifications from the paired computers: a task or bot that needs you, or
  * is done. Each computer reached over the relay gets this phone's Expo push
- * token (push_register); it sends only the event, a name and where to open.
+ * token (push_register); it sends the type of request ("Approve: run a command"),
+ * a name and where to open, never the request's content.
  */
 
 export type Tab = 'code' | 'desk' | 'bots';
@@ -24,7 +25,17 @@ export async function registerPush(computers: Computer[]): Promise<void> {
   const relayed = computers.filter((c) => c.kind === 'relay');
   if (!relayed.length) return;
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('nova', { name: 'Nova', importance: AndroidImportance.HIGH });
+    // What needs you is loud; a task finishing or failing is quieter, so you can mute one and keep the other.
+    await Notifications.setNotificationChannelAsync('nova', {
+      name: 'Needs you',
+      description: 'Approvals, questions, plans to review and apps to connect',
+      importance: AndroidImportance.HIGH,
+    });
+    await Notifications.setNotificationChannelAsync('nova-updates', {
+      name: 'Task updates',
+      description: 'A task or bot finished or failed',
+      importance: AndroidImportance.DEFAULT,
+    });
   }
   const { status } = await Notifications.requestPermissionsAsync();
   if (status !== 'granted') return;

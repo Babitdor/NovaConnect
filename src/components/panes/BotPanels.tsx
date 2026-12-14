@@ -1,9 +1,11 @@
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Input } from '../Input';
+import { KeyboardScroll } from '../KeyboardScroll';
 import type { Computer } from '../../lib/api';
 import {
   AVATAR,
@@ -171,7 +173,7 @@ function ScreenTab({ computer, bot }: { computer: Computer; bot: Bot }) {
 
   const phase = status?.phase;
   return (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+    <KeyboardScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <View style={shared.titleRow}>
         <Chip label={!status ? 'checking' : ready ? (manual ? 'you have control' : 'live') : (phase ?? 'off')} tone={ready ? 'live' : phase === 'error' || phase === 'offline' ? 'proof' : 'muted'} />
         {status?.paused ? <Chip label="paused" tone="muted" /> : null}
@@ -204,7 +206,7 @@ function ScreenTab({ computer, bot }: { computer: Computer; bot: Bot }) {
       {manual ? (
         <View style={styles.gap}>
           <View style={shared.titleRow}>
-            <TextInput
+            <Input
               value={typed}
               onChangeText={setTyped}
               placeholder="Type on the computer"
@@ -254,7 +256,7 @@ function ScreenTab({ computer, bot }: { computer: Computer; bot: Bot }) {
           {phase === 'suspended' ? 'It keeps its files and picks up where it left off.' : `A Linux desktop ${bot.name} uses for browsing and desktop work.`}
         </Text>
       )}
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 
@@ -278,7 +280,7 @@ function WorkTab({ computer, bot, roster, onChanged }: { computer: Computer; bot
   const toggle = (routine: Routine) => act(saveRoutine(computer, { ...routine, at: null, enabled: !routine.enabled }), onChanged);
 
   return (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+    <KeyboardScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <Text style={[type.chip, { color: palette.muted }]}>TASKS</Text>
       {tasks.length ? (
         tasks.map((task) => (
@@ -339,7 +341,7 @@ function WorkTab({ computer, bot, roster, onChanged }: { computer: Computer; bot
       ))}
       {!routines.length && !draft ? <Text style={[type.small, { color: palette.muted }]}>No routines.</Text> : null}
       <Problem text={note} />
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 
@@ -394,7 +396,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
 
   if (editing) {
     return (
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Field label="Name" value={editing.name} editable={editing.kind === 'skill' || !editing.previous} onChange={(name) => setEditing({ ...editing, name })} />
         {editing.kind === 'skill' ? <Field label="When to use it" value={editing.description} onChange={(description) => setEditing({ ...editing, description })} /> : null}
         <Field label={editing.kind === 'skill' ? 'Steps' : 'Note'} value={editing.body} multiline tall onChange={(body) => setEditing({ ...editing, body })} />
@@ -403,7 +405,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
           <Small label="Save" disabled={!editing.name.trim()} onPress={() => void save()} />
           <Small label="Cancel" onPress={() => setEditing(null)} />
         </View>
-      </ScrollView>
+      </KeyboardScroll>
     );
   }
   if (open) {
@@ -533,8 +535,8 @@ function AppsTab({ computer, roster, onChanged }: { computer: Computer; roster: 
   }
   const policies = Object.entries(roster.policies);
   return (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-      <TextInput
+    <KeyboardScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <Input
         value={query}
         onChangeText={setQuery}
         placeholder="Search apps"
@@ -575,7 +577,7 @@ function AppsTab({ computer, roster, onChanged }: { computer: Computer; roster: 
           </View>
         </View>
       ))}
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 
@@ -600,7 +602,7 @@ function Field({
   return (
     <View style={styles.gap}>
       <Text style={[type.chip, { color: palette.muted }]}>{label.toUpperCase()}</Text>
-      <TextInput
+      <Input
         value={value}
         onChangeText={onChange}
         multiline={multiline}
@@ -668,7 +670,7 @@ export function BotEditor({
 
   return (
     <Modal visible={!!draft} animationType="slide" onRequestClose={onClose}>
-      <ScrollView
+      <KeyboardScroll
         style={{ backgroundColor: palette.ground }}
         contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
@@ -733,7 +735,7 @@ export function BotEditor({
             <Button label="Cancel" kind="ghost" onPress={onClose} />
           </View>
         </View>
-      </ScrollView>
+      </KeyboardScroll>
     </Modal>
   );
 }

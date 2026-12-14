@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Input } from '../Input';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { archiveTask, createAgentTask, listTasks, pinTask, renameTask } from '../../lib/api';
 import type { Computer, Project, Task } from '../../lib/api';
 import { useReducedMotion } from '../../lib/motion';
@@ -246,7 +248,7 @@ function Drawer({
           style={[styles.search, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
         />
         {note ? <Text style={[type.meta, { color: palette.proof }]}>{note}</Text> : null}
-        <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+        <KeyboardScroll contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
           {sections.map((section) => (
             <View key={section.title} style={styles.section}>
               <Text style={[type.chip, { color: palette.muted }]}>{section.title.toUpperCase()}</Text>
@@ -281,7 +283,7 @@ function Drawer({
                     </Pressable>
                     {acting === task.id ? (
                       <View style={[styles.actions, { borderColor: palette.line }]}>
-                        <TextInput
+                        <Input
                           value={renaming}
                           onChangeText={setRenaming}
                           accessibilityLabel="Task title"
@@ -300,7 +302,7 @@ function Drawer({
             </View>
           ))}
           {!sections.length ? <Text style={[type.small, { color: palette.muted }]}>{query ? 'No task matches.' : 'No tasks yet.'}</Text> : null}
-        </ScrollView>
+        </KeyboardScroll>
       </Animated.View>
     </Modal>
   );
