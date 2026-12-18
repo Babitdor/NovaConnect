@@ -41,6 +41,8 @@ export type Task = {
   updatedAt?: number;
   /** NovaCode's main session (the others are /session new tabs). */
   main?: boolean;
+  /** NovaCode: which NovaCode (its folder) the session is in, so several open at once are told apart. */
+  group?: string;
   rev?: number;
   /** NovaDesk: the folder the task works in. */
   workspace?: string | null;

@@ -9,6 +9,7 @@ import { radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
+import { groupSessions } from '../../lib/sessionGroups';
 import { Conversation } from '../chat/Conversation';
 import { Sheet } from '../Sheet';
 import { IconButton } from '../ui';
@@ -128,7 +129,14 @@ export function CodePane({ computers }: { computers: Computer[] }) {
           <DrawerHead onNavigate={() => setDrawer(false)} />
           <Text style={[type.chip, { color: palette.muted }]}>SESSIONS</Text>
           <ScrollView contentContainerStyle={styles.list}>
-            {sessions.map((task) => {
+            {groupSessions(sessions).map((group) => (
+              <View key={group.label ?? ''} style={styles.group}>
+                {group.label ? (
+                  <Text numberOfLines={1} accessibilityRole="header" style={[type.chip, styles.groupName, { color: palette.muted }]}>
+                    {group.label.toUpperCase()}
+                  </Text>
+                ) : null}
+                {group.tasks.map((task) => {
               const on = task.id === session;
               const waiting = task.approvals ?? 0;
               const unread = !on && (task.rev ?? 0) > (seen[task.id] ?? Infinity);
@@ -152,7 +160,9 @@ export function CodePane({ computers }: { computers: Computer[] }) {
                   ) : null}
                 </Pressable>
               );
-            })}
+                })}
+              </View>
+            ))}
             {!sessions.length ? <Text style={[type.small, { color: palette.muted }]}>No sessions yet.</Text> : null}
           </ScrollView>
           <DrawerFoot onNavigate={() => setDrawer(false)} />
@@ -166,7 +176,9 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 1, borderTopRightRadius: radius.card, borderBottomRightRadius: radius.card, paddingHorizontal: 18, gap: 12 },
-  list: { gap: 4, paddingBottom: 16 },
+  list: { gap: 12, paddingBottom: 16 },
+  group: { gap: 4 },
+  groupName: { paddingHorizontal: 12, paddingTop: 4 },
   session: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderWidth: 1, borderRadius: radius.field },
   dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1 },
   unread: { width: 8, height: 8, borderRadius: 4 },
