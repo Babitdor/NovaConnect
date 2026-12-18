@@ -11,7 +11,7 @@ import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
 import { Icon } from '../Icon';
 import { Button, Chip, IconButton } from '../ui';
-import { SubagentRow, TodoCard, ToolCard } from './ItemRow';
+import { SubagentRow, TodoCard, ToolEntry } from './ItemRow';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
 
@@ -119,7 +119,7 @@ function ActivitySheet({
               </Section>
               <Section title="Running tools" count={activity.tools.length} empty="No tool is running right now.">
                 {activity.tools.map((item) => (
-                  <ToolCard key={item.id} item={item} computer={computer} taskId={taskId} />
+                  <ToolEntry key={item.id} item={item} computer={computer} taskId={taskId} />
                 ))}
               </Section>
               <Section

@@ -1,15 +1,18 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { memo, useEffect, useState } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readItem } from '../../lib/api';
 import type { Computer } from '../../lib/api';
-import { diffLines, toolRunSummary, toolSummary } from '../../lib/items';
-import type { Item, ToolItem } from '../../lib/items';
-import { useReducedMotion, useStrike } from '../../lib/motion';
+import { numberedDiff, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolTitle } from '../../lib/items';
+import type { Item, ToolItem, ToolKind } from '../../lib/items';
+import { useAppear, useReducedMotion } from '../../lib/motion';
 import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { Icon } from '../Icon';
+import type { IconName } from '../Icon';
+import { Sheet } from '../Sheet';
 import { Markdown } from '../Markdown';
 import { Chip } from '../ui';
 import { ImageView } from './ImageView';
@@ -23,9 +26,12 @@ type Props = {
   onAnswer?: (text: string) => void;
 };
 
-/** One transcript item, drawn natively. New items strike in; history is still. */
+/**
+ * One transcript item, drawn natively. New items fade in on the fast effects
+ * spring, with no slide or bounce, so a sent message lands in place; history is still.
+ */
 function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props) {
-  const motion = useStrike(item.kind === 'tool' || item.kind === 'thinking' ? 'chip' : 'row', 0, strike);
+  const motion = useAppear(strike);
   let body: React.ReactNode;
   switch (item.kind) {
     case 'user':
@@ -38,7 +44,7 @@ function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props
       body = <ThinkingBlock item={item} />;
       break;
     case 'tool':
-      body = <ToolCard item={item} computer={computer} taskId={taskId} />;
+      body = <ToolLine item={item} computer={computer} taskId={taskId} />;
       break;
     case 'todos':
       body = <TodoCard item={item} />;
@@ -147,45 +153,168 @@ function Caret() {
   return <View accessibilityLabel="Writing" style={[styles.caret, { backgroundColor: on ? palette.accent : 'transparent' }]} />;
 }
 
+// -- tools and reasoning: a quiet line in the chat, the detail in a panel ---------------------
+
+const KIND_ICON: Record<ToolKind, IconName> = {
+  edit: 'edit-2',
+  run: 'terminal',
+  search: 'search',
+  read: 'file-text',
+  web: 'globe',
+  other: 'tool',
+};
+
+/** Lines added and removed, as +n −n. */
+function Counts({ added, removed }: { added: number; removed: number }) {
+  const palette = usePalette();
+  return (
+    <>
+      {added ? <Text style={[type.small, { color: palette.live }]}>{`+${added}`}</Text> : null}
+      {removed ? <Text style={[type.small, { color: palette.proof }]}>{`−${removed}`}</Text> : null}
+    </>
+  );
+}
+
+/** One line in the chat for tool calls or reasoning; tapping it opens the panel. */
+function SummaryLine({
+  icon,
+  text,
+  label,
+  running = false,
+  failed = false,
+  counts,
+  onPress,
+}: {
+  icon: IconName;
+  text: string;
+  label: string;
+  running?: boolean;
+  failed?: boolean;
+  counts?: { added: number; removed: number };
+  onPress: () => void;
+}) {
+  const palette = usePalette();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens the details" onPress={onPress} style={styles.line}>
+      <View style={styles.glyph}>
+        {running ? <ActivityIndicator size="small" color={palette.muted} /> : <Icon name={failed ? 'x' : icon} size={16} color={failed ? palette.proof : palette.muted} />}
+      </View>
+      <Text numberOfLines={1} style={[type.small, styles.shrink, { color: palette.muted }]}>
+        {text}
+      </Text>
+      {counts ? <Counts {...counts} /> : null}
+      <Icon name="chevron-right" size={16} color={palette.muted} />
+    </Pressable>
+  );
+}
+
+/** The detail panel: a tall sheet with a close button and a title, its body scrolling. */
+function Panel({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  return (
+    <Sheet open={open} onClose={onClose} style={[styles.panel, { backgroundColor: palette.panel, borderColor: palette.line, paddingBottom: insets.bottom }]}>
+      <View style={styles.panelHead}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} pressScale={0.9} style={styles.close}>
+          <Icon name="x" size={24} color={palette.ink} />
+        </Pressable>
+        <Text numberOfLines={1} accessibilityRole="header" style={[type.small, styles.panelTitle, { color: palette.ink }]}>
+          {title}
+        </Text>
+        <View style={styles.close} />
+      </View>
+      <ScrollView contentContainerStyle={styles.panelBody}>{children}</ScrollView>
+    </Sheet>
+  );
+}
+
 function ThinkingBlock({ item }: { item: Extract<Item, { kind: 'thinking' }> }) {
   const palette = usePalette();
   const [open, setOpen] = useState(false);
   const lines = item.text.trim().split('\n');
   const last = lines[lines.length - 1] ?? '';
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={item.active ? 'Thinking. Show reasoning' : 'Reasoning. Show'}
-      accessibilityState={{ expanded: open }}
-      onPress={() => setOpen((value) => !value)}
-      style={[styles.thinking, { borderColor: palette.line }]}
-    >
-      <View style={styles.row}>
-        {item.active ? <ActivityIndicator size="small" color={palette.live} /> : <Icon name="cpu" size={14} color={palette.live} />}
-        <Text style={[type.chip, { color: palette.live }]}>{item.active ? 'THINKING' : 'REASONED'}</Text>
-        {!open ? (
-          <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.muted }]}>
-            {last}
-          </Text>
-        ) : null}
-      </View>
-      {open ? <Text selectable style={[styles.thought, { color: palette.muted }]}>{item.text.trim()}</Text> : null}
-    </Pressable>
+    <>
+      <SummaryLine
+        icon="cpu"
+        running={item.active}
+        text={item.active ? `Thinking · ${last}` : 'Reasoned'}
+        label={item.active ? 'Thinking. Show reasoning' : 'Reasoning. Show'}
+        onPress={() => setOpen(true)}
+      />
+      <Panel open={open} onClose={() => setOpen(false)} title={item.active ? 'Thinking' : 'Reasoning'}>
+        <Text selectable style={[styles.thought, { color: palette.ink }]}>
+          {item.text.trim()}
+        </Text>
+      </Panel>
+    </>
   );
 }
 
-// -- tools ---------------------------------------------------------------------------------
-
-export function ToolCard({ item, computer, taskId }: { item: Extract<Item, { kind: 'tool' }>; computer: Computer; taskId: string }) {
-  const palette = usePalette();
+/** A single tool call in the chat: its line, and a panel with the one entry. */
+function ToolLine({ item, computer, taskId }: { item: ToolItem; computer: Computer; taskId: string }) {
   const [open, setOpen] = useState(false);
+  const title = toolTitle(item);
+  return (
+    <>
+      <SummaryLine
+        icon={KIND_ICON[toolKind(item)]}
+        text={title}
+        label={`Tool ${title}${item.running ? ', running' : item.ok === false ? ', failed' : ''}`}
+        running={item.running}
+        failed={item.ok === false}
+        counts={toolCounts([item])}
+        onPress={() => setOpen(true)}
+      />
+      <Panel open={open} onClose={() => setOpen(false)} title={title}>
+        <ToolEntry item={item} computer={computer} taskId={taskId} last />
+      </Panel>
+    </>
+  );
+}
+
+/** A run of tool calls in the chat: one line in words, every call in the panel. */
+function ToolGroupView({ tools, computer, taskId, strike = false }: { tools: ToolItem[]; computer: Computer; taskId: string; strike?: boolean }) {
+  const motion = useAppear(strike);
+  const [open, setOpen] = useState(false);
+  const summary = toolRunSummary(tools);
+  const running = tools.find((tool) => tool.running);
+  const title = toolRunTitle(tools);
+  return (
+    <Animated.View style={motion}>
+      <SummaryLine
+        icon={KIND_ICON[toolKind(running ?? tools[tools.length - 1])]}
+        text={running ? toolTitle(running) : title}
+        label={`${tools.length} tool calls. ${title}`}
+        running={summary.running}
+        counts={toolCounts(tools)}
+        onPress={() => setOpen(true)}
+      />
+      <Panel open={open} onClose={() => setOpen(false)} title={title}>
+        {tools.map((tool, index) => (
+          <ToolEntry key={tool.id} item={tool} computer={computer} taskId={taskId} last={index === tools.length - 1} />
+        ))}
+      </Panel>
+    </Animated.View>
+  );
+}
+
+export const ToolGroup = memo(ToolGroupView);
+
+/**
+ * One tool call in a panel: its icon on a timeline rail, its title and counts,
+ * and beneath them the diff, input and output. Open unless there is nothing to show.
+ */
+export function ToolEntry({ item, computer, taskId, last = true }: { item: ToolItem; computer: Computer; taskId: string; last?: boolean }) {
+  const palette = usePalette();
+  const expandable = !!(item.input || item.output || item.diff);
+  const [open, setOpen] = useState(expandable);
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const failed = item.ok === false;
   const running = !!item.running;
-  const tone = failed ? palette.proof : palette.live;
   const output = full ?? item.output ?? '';
-  const expandable = !!(item.input || item.output || item.diff);
+  const title = toolTitle(item);
 
   const loadFull = async () => {
     setLoading(true);
@@ -199,114 +328,106 @@ export function ToolCard({ item, computer, taskId }: { item: Extract<Item, { kin
   };
 
   return (
-    <View style={[styles.tool, { borderColor: palette.line }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Tool ${item.name || item.label}${running ? ', running' : failed ? ', failed' : item.ok ? ', done' : ''}`}
-        accessibilityState={{ expanded: open }}
-        disabled={!expandable}
-        onPress={() => setOpen((value) => !value)}
-        style={styles.toolHead}
-      >
-        <View style={styles.glyph}>
-          {running ? <ActivityIndicator size="small" color={palette.accent} /> : <Icon name={failed ? 'x' : item.ok ? 'check' : 'minus'} size={14} color={tone} />}
+    <View style={styles.entry}>
+      <View style={styles.rail}>
+        <View style={styles.railIcon}>
+          {running ? (
+            <ActivityIndicator size="small" color={palette.accent} />
+          ) : (
+            <Icon name={failed ? 'x' : KIND_ICON[toolKind(item)]} size={20} color={failed ? palette.proof : palette.ink} />
+          )}
         </View>
-        {item.name ? <Text style={[type.chip, { color: palette.accent }]}>{item.name.toUpperCase()}</Text> : null}
-        <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.ink }]}>
-          {toolSummary(item)}
-        </Text>
-        {item.duration != null && !running ? <Text style={[type.meta, { color: palette.muted }]}>{item.duration}s</Text> : null}
-        {expandable ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.muted} /> : null}
-      </Pressable>
-      {open ? (
-        <View style={styles.toolBody}>
-          {item.input ? <Code label="INPUT" text={item.input} /> : null}
-          {item.diff ? <Diff text={item.diff} /> : null}
-          {output && !item.diff ? <Code label={failed ? 'ERROR' : 'OUTPUT'} text={output} tone={failed ? palette.proof : undefined} /> : null}
-          {item.truncated && full === null ? (
-            <Pressable accessibilityRole="button" onPress={loadFull} style={[styles.more, { borderColor: palette.line }]}>
-              {loading ? <ActivityIndicator size="small" color={palette.accent} /> : <Text style={[type.chip, { color: palette.accent }]}>SHOW FULL OUTPUT</Text>}
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function Code({ label, text, tone }: { label: string; text: string; tone?: string }) {
-  const palette = usePalette();
-  return (
-    <View style={styles.codeWrap}>
-      <Text style={[type.chip, { color: palette.muted }]}>{label}</Text>
-      <Text selectable style={[styles.code, { color: tone ?? palette.ink, backgroundColor: palette.screen }]}>
-        {text.length > 20_000 ? `${text.slice(0, 20_000)}\n…` : text}
-      </Text>
-    </View>
-  );
-}
-
-function Diff({ text }: { text: string }) {
-  const palette = usePalette();
-  const colour = { add: palette.live, remove: palette.proof, hunk: palette.accent, plain: palette.muted };
-  return (
-    <View style={[styles.codeWrap]}>
-      <Text style={[type.chip, { color: palette.muted }]}>DIFF</Text>
-      <View style={[styles.diff, { backgroundColor: palette.screen }]}>
-        {diffLines(text)
-          .slice(0, 400)
-          .map((line, index) => (
-            <Text key={index} selectable style={[styles.diffLine, { color: colour[line.tone] }]}>
-              {line.text || ' '}
-            </Text>
-          ))}
+        {!last ? <View style={[styles.railLine, { backgroundColor: palette.line }]} /> : null}
+      </View>
+      <View style={styles.entryMain}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${title}${running ? ', running' : failed ? ', failed' : ''}`}
+          accessibilityState={{ expanded: open }}
+          disabled={!expandable}
+          onPress={() => setOpen((value) => !value)}
+          style={styles.entryHead}
+        >
+          <Text numberOfLines={2} style={[type.small, styles.shrink, { color: palette.ink }]}>
+            {title}
+          </Text>
+          <Counts {...toolCounts([item])} />
+          {item.duration != null && !running ? <Text style={[type.meta, { color: palette.muted }]}>{`${item.duration}s`}</Text> : null}
+          <View style={styles.grow} />
+          {expandable ? <Icon name={open ? 'chevron-down' : 'chevron-right'} size={18} color={palette.muted} /> : null}
+        </Pressable>
+        {open ? (
+          <View style={styles.entryBody}>
+            {item.diff ? <DiffBlock text={item.diff} /> : null}
+            {item.input && !item.diff ? <CodeBlock label="INPUT" text={item.input} /> : null}
+            {output && !item.diff ? <CodeBlock label={failed ? 'ERROR' : 'OUTPUT'} text={output} tone={failed ? palette.proof : undefined} /> : null}
+            {item.truncated && full === null ? (
+              <Pressable accessibilityRole="button" onPress={loadFull} style={[styles.more, { borderColor: palette.line }]}>
+                {loading ? <ActivityIndicator size="small" color={palette.accent} /> : <Text style={[type.chip, { color: palette.accent }]}>SHOW FULL OUTPUT</Text>}
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
 }
 
-/** A run of tool calls, folded to one line until opened. */
-function ToolGroupView({ tools, computer, taskId, strike = false }: { tools: ToolItem[]; computer: Computer; taskId: string; strike?: boolean }) {
+function CodeBlock({ label, text, tone }: { label: string; text: string; tone?: string }) {
   const palette = usePalette();
-  const motion = useStrike('chip', 0, strike);
-  const [open, setOpen] = useState(false);
-  const summary = toolRunSummary(tools);
-  const tone = summary.failed ? palette.proof : palette.live;
   return (
-    <Animated.View style={[styles.group, { borderColor: palette.line }, motion]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${tools.length} tool calls${summary.running ? ', running ' + summary.text : ''}. ${open ? 'Collapse' : 'Expand'}`}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((value) => !value)}
-        style={styles.toolHead}
-      >
-        <View style={styles.glyph}>
-          {summary.running ? (
-            <ActivityIndicator size="small" color={palette.accent} />
-          ) : (
-            <Icon name={summary.failed ? 'x' : 'check'} size={14} color={tone} />
-          )}
-        </View>
-        <Text style={[type.chip, { color: palette.accent }]}>{`${tools.length} TOOLS`}</Text>
-        <Text numberOfLines={1} style={[type.meta, styles.grow, { color: summary.running ? palette.ink : palette.muted }]}>
-          {summary.text}
+    <View style={styles.codeWrap}>
+      <Text style={[type.chip, { color: palette.muted }]}>{label}</Text>
+      <View style={[styles.block, { borderColor: palette.line, backgroundColor: palette.screen }]}>
+        <Text selectable style={[styles.code, styles.codePad, { color: tone ?? palette.ink }]}>
+          {text.length > 20_000 ? `${text.slice(0, 20_000)}\n…` : text}
         </Text>
-        {summary.seconds ? <Text style={[type.meta, { color: palette.muted }]}>{summary.seconds}s</Text> : null}
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.muted} />
-      </Pressable>
-      {open ? (
-        <View style={styles.groupBody}>
-          {tools.map((tool) => (
-            <ToolCard key={tool.id} item={tool} computer={computer} taskId={taskId} />
-          ))}
-        </View>
-      ) : null}
-    </Animated.View>
+      </View>
+    </View>
   );
 }
 
-export const ToolGroup = memo(ToolGroupView);
+const MAX_DIFF_LINES = 400;
+
+/**
+ * A diff as numbered lines: a fixed gutter of line numbers and the code
+ * beside it, scrolling sideways. Added and removed lines are tinted across
+ * the whole row.
+ */
+function DiffBlock({ text }: { text: string }) {
+  const palette = usePalette();
+  const lines = useMemo(() => numberedDiff(text).slice(0, MAX_DIFF_LINES), [text]);
+  const tint = { add: palette.live, remove: palette.proof, plain: 'transparent' };
+  return (
+    <View style={[styles.block, { borderColor: palette.line, backgroundColor: palette.screen }]}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View style={styles.tints}>
+          {lines.map((line, index) => (
+            <View key={index} style={[styles.codeLine, { backgroundColor: tint[line.tone], opacity: line.tone === 'plain' ? 0 : 0.16 }]} />
+          ))}
+        </View>
+      </View>
+      <View style={styles.blockRow}>
+        <View style={[styles.gutter, { borderRightColor: palette.line }]}>
+          {lines.map((line, index) => (
+            <Text key={index} style={[styles.code, styles.codeLine, styles.number, { color: palette.muted }]}>
+              {line.number}
+            </Text>
+          ))}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.diffScroll}>
+          <View>
+            {lines.map((line, index) => (
+              <Text key={index} selectable style={[styles.code, styles.codeLine, { color: line.tone === 'remove' ? palette.proof : palette.ink }]}>
+                {line.text || ' '}
+              </Text>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
 
 // -- plan, team, questions -----------------------------------------------------------------
 
@@ -421,18 +542,35 @@ const styles = StyleSheet.create({
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   assistant: { borderRadius: radius.plate, borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   caret: { width: 8, height: 14 },
-  thinking: { borderRadius: radius.field, borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10, gap: 6, minHeight: 40, justifyContent: 'center' },
-  thought: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 18 },
-  tool: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1 },
-  group: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1, borderStyle: 'dashed' },
-  groupBody: { paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
-  toolHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10 },
-  glyph: { width: 18, alignItems: 'center' },
-  toolBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 8 },
+  shrink: { flexShrink: 1 },
+  thought: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 20 },
+  // The quiet line in the chat: no border, just icon, words, counts and a chevron.
+  line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: 4 },
+  glyph: { width: 20, alignItems: 'center' },
+  // The panel: a tall sheet, rounded at the top.
+  panel: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '7%', borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  panelHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, minHeight: 52 },
+  panelTitle: { flex: 1, textAlign: 'center', fontSize: 17 },
+  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  panelBody: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
+  // A timeline entry: the icon on a rail, the rail running down to the next entry.
+  entry: { flexDirection: 'row', gap: 12 },
+  rail: { width: 28, alignItems: 'center' },
+  railIcon: { height: 44, justifyContent: 'center' },
+  railLine: { width: 1, flex: 1, marginBottom: 4 },
+  entryMain: { flex: 1, paddingBottom: 20 },
+  entryHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  entryBody: { gap: 10 },
   codeWrap: { gap: 4 },
-  code: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17, padding: 8 },
-  diff: { padding: 8 },
-  diffLine: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17 },
+  block: { borderWidth: 1, borderRadius: radius.field, overflow: 'hidden' },
+  blockRow: { flexDirection: 'row', paddingVertical: 6 },
+  tints: { paddingVertical: 6 },
+  gutter: { borderRightWidth: 1, paddingHorizontal: 8 },
+  number: { textAlign: 'right', minWidth: 36 },
+  diffScroll: { paddingHorizontal: 10 },
+  code: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 20 },
+  codeLine: { height: 20 },
+  codePad: { padding: 10 },
   more: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   card: { borderRadius: radius.plate, borderWidth: 1, padding: 12, gap: 8 },
   todo: { flexDirection: 'row', gap: 6 },

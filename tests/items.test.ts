@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffLines, emptyTranscript, fromMessage, matchCommands, merge, toolSummary } from '../src/lib/items.ts';
+import { diffLines, emptyTranscript, fromMessage, matchCommands, merge, numberedDiff, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
 
 test('NovaCode changes merge by id, in creation order, and deletions remove', () => {
   let t = merge(emptyTranscript(), [
@@ -95,4 +95,33 @@ test('the activity strip counts running subagents, the latest plan, running tool
   assert.equal(activity.plan?.id, '4', 'the newest plan');
   assert.equal(activityLine(activity, 2), '1 agent running · plan 1/2 · 1 tool · 2 jobs');
   assert.equal(activityLine(activityOf([]), 0), 'nothing running');
+});
+
+test('a diff is numbered from its hunk header: old lines -n, new lines +n, context by the new file', () => {
+  const lines = numberedDiff('--- a/x.ts\n+++ b/x.ts\n@@ -10,3 +10,3 @@\n keep\n-old\n+new\n tail\n');
+  assert.deepEqual(
+    lines.map((l) => [l.number, l.text, l.tone]),
+    [
+      ['10', 'keep', 'plain'],
+      ['-11', 'old', 'remove'],
+      ['+11', 'new', 'add'],
+      ['12', 'tail', 'plain'],
+    ],
+  );
+  assert.deepEqual(numberedDiff('+a\n-b').map((l) => l.number), ['+', '-']);
+});
+
+test('tool counts prefer the host figures and fall back to the diff; an edit is titled by its file', () => {
+  const edit = { id: '1', kind: 'tool' as const, label: 'Edit', path: 'src/a/Composer.tsx', diff: '@@ -1 +1,2 @@\n-x\n+y\n+z' };
+  assert.deepEqual(toolCounts([edit]), { added: 2, removed: 1 });
+  assert.deepEqual(toolCounts([{ ...edit, added: 5, removed: 0 }]), { added: 5, removed: 0 });
+  assert.equal(toolTitle(edit), 'Edited Composer.tsx');
+  assert.equal(toolTitle({ id: '2', kind: 'tool', label: 'npm test' }), 'npm test');
+});
+test('a run of tool calls reads as words, by kind in first-seen order, with failures noted', () => {
+  const tool = (id: string, name: string, extra = {}) => ({ id, kind: 'tool' as const, name, label: name, ...extra });
+  assert.equal(
+    toolRunTitle([tool('1', 'Edit', { diff: '+a' }), tool('2', 'Grep', { ok: false }), tool('3', 'Bash'), tool('4', 'Bash')]),
+    'Edited a file, searched files (1 failed), ran 2 commands',
+  );
 });

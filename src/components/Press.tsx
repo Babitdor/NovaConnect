@@ -1,43 +1,57 @@
-import { useCallback, useState } from 'react';
-import { Animated, Pressable as NativePressable } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Animated, Pressable as NativePressable, StyleSheet } from 'react-native';
 import type { GestureResponderEvent, PressableProps } from 'react-native';
 
-import { SETTLE, useReducedMotion } from '../lib/motion';
+import { FADE_FAST, useReducedMotion } from '../lib/motion';
+import { motionTokens, springOf } from '../lib/motionTokens';
 
 const AnimatedPressable = Animated.createAnimatedComponent(NativePressable);
+const PRESS = springOf(motionTokens.spatial.expressive.fast);
+const DIM = 0.9;
 
 /**
- * Drop-in Pressable with the iOS press: the control shrinks under the finger on
- * a spring and returns on release. `pressScale` is smaller for small controls.
- * The style may still be a function of `{ pressed }`.
+ * Drop-in Pressable with Material 3 press feedback: the control shrinks under
+ * the finger on the fast spatial spring (and rebounds a touch on release)
+ * while it dims on the fast effects spring. A release mid-press reverses from
+ * wherever it is. `pressScale` is smaller for small controls. The style may
+ * still be a function of `{ pressed }`.
  */
 export function Pressable({ pressScale = 0.97, style, onPressIn, onPressOut, ...rest }: PressableProps & { pressScale?: number }) {
   const reduced = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
+  const [opacity] = useState(() => new Animated.Value(1));
   const [pressed, setPressed] = useState(false);
 
   const to = useCallback(
-    (value: number) => {
+    (down: boolean) => {
       if (reduced) return;
-      Animated.spring(scale, { toValue: value, ...SETTLE }).start();
+      Animated.parallel([
+        Animated.spring(scale, { toValue: down ? pressScale : 1, ...PRESS }),
+        Animated.spring(opacity, { toValue: down ? DIM : 1, ...FADE_FAST }),
+      ]).start();
     },
-    [reduced, scale],
+    [reduced, scale, opacity, pressScale],
   );
+
+  const own = typeof style === 'function' ? style({ pressed, hovered: false }) : style;
+  // A control's own opacity (disabled, pressed) is kept: the dip multiplies it.
+  const base = Number(StyleSheet.flatten(own)?.opacity ?? 1);
+  const shown = useMemo(() => (base === 1 ? opacity : Animated.multiply(opacity, base)), [opacity, base]);
 
   return (
     <AnimatedPressable
       {...rest}
       onPressIn={(event: GestureResponderEvent) => {
         setPressed(true);
-        to(pressScale);
+        to(true);
         onPressIn?.(event);
       }}
       onPressOut={(event: GestureResponderEvent) => {
         setPressed(false);
-        to(1);
+        to(false);
         onPressOut?.(event);
       }}
-      style={[typeof style === 'function' ? style({ pressed, hovered: false }) : style, { transform: [{ scale }] }]}
+      style={[own, { opacity: shown, transform: [{ scale }] }]}
     />
   );
 }

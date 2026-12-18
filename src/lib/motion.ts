@@ -1,67 +1,108 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 
+import { motionTokens, springOf } from './motionTokens';
+import type { MotionToken } from './motionTokens';
+
 /**
- * One motion verb (DESIGN.md): strike and settle, now on iOS-style springs. A
- * thing lands, rebounds once, a little, and is still. Big things settle slower
- * than small ones; under reduced motion nothing moves at all.
+ * Material 3 Expressive motion (DESIGN.md): spatial springs move things and may
+ * rebound a little; effects springs fade and recolour and never overshoot.
+ * Everything runs on the native driver, and under reduced motion nothing moves.
  */
 export type StrikeSize = 'plate' | 'row' | 'chip';
 
-// Damping ratio ~0.75: one tiny rebound. Bigger things are softer.
-const SPRINGS: Record<StrikeSize, { stiffness: number; damping: number }> = {
-  plate: { stiffness: 170, damping: 20 },
-  row: { stiffness: 240, damping: 23 },
-  chip: { stiffness: 340, damping: 27 },
+const { spatial, effects } = motionTokens;
+// Bigger things settle slower.
+const STRIKE: Record<StrikeSize, MotionToken> = {
+  plate: spatial.expressive.default,
+  row: spatial.expressive.default,
+  chip: spatial.expressive.fast,
 };
 const STAGGER_MS = 50;
-/** The standard spring for things that follow a finger or a tap: quick, no bounce. */
-export const SETTLE = { stiffness: 320, damping: 32, mass: 1, useNativeDriver: true } as const;
-/** Sheets and indicators slide without overshoot: a gap must never open behind them. */
-export const SLIDE = { ...SETTLE, overshootClamping: true } as const;
+
+/** Follows a finger or a tap: quick, settles without a visible rebound. */
+export const SETTLE = springOf(spatial.standard.fast);
+/** Sheets slide without overshoot: a gap must never open behind them. */
+export const SLIDE = springOf(spatial.standard.default, { overshootClamping: true });
+/** The lit tab's indicator: an expressive, slightly springy slide. */
+export const INDICATOR = springOf(spatial.expressive.fast);
+export const FADE_FAST = springOf(effects.fast);
+export const FADE = springOf(effects.default);
+
+// One app-wide reading of the system setting, shared by every hook.
+let reducedNow = false;
+const listeners = new Set<() => void>();
+AccessibilityInfo.isReduceMotionEnabled()
+  .then((value) => {
+    reducedNow = value;
+    listeners.forEach((listener) => listener());
+  })
+  .catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
+  reducedNow = value;
+  listeners.forEach((listener) => listener());
+});
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((value) => live && setReduced(value));
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => {
-      live = false;
-      subscription.remove();
-    };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(subscribe, () => reducedNow);
 }
 
 /**
- * Animated style for one struck element. Whether it strikes is decided once,
- * when it mounts: ``enabled`` false (an item that was already on screen) or
- * reduced motion draws it settled, and later re-renders never restart it.
+ * Animated style for one struck element: it rises on a spatial spring while
+ * its opacity comes up on an effects spring. Whether it strikes is decided
+ * once, when it mounts: ``enabled`` false (an item that was already on screen)
+ * or reduced motion draws it settled, and later re-renders never restart it.
  */
 export function useStrike(size: StrikeSize, index = 0, enabled = true) {
   const reduced = useReducedMotion();
   const [strikes] = useState(enabled);
-  const [progress] = useState(() => new Animated.Value(strikes ? 0 : 1));
+  const [move] = useState(() => new Animated.Value(strikes ? 0 : 1));
+  const [fade] = useState(() => new Animated.Value(strikes ? 0 : 1));
 
   useEffect(() => {
     if (!strikes || reduced) {
-      progress.setValue(1);
+      move.setValue(1);
+      fade.setValue(1);
       return;
     }
     const animation = Animated.sequence([
       Animated.delay(Math.min(index, 12) * STAGGER_MS),
-      Animated.spring(progress, { toValue: 1, ...SPRINGS[size], mass: 1, useNativeDriver: true }),
+      Animated.parallel([Animated.spring(move, { toValue: 1, ...springOf(STRIKE[size]) }), Animated.spring(fade, { toValue: 1, ...FADE })]),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [strikes, reduced, progress, size, index]);
+  }, [strikes, reduced, move, fade, size, index]);
 
   return {
-    opacity: progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
+    opacity: fade,
     transform: [
-      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [size === 'chip' ? 8 : 16, 0] }) },
-      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+      { translateY: move.interpolate({ inputRange: [0, 1], outputRange: [size === 'chip' ? 8 : 16, 0] }) },
+      { scale: move.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
     ],
   };
+}
+
+/**
+ * A new chat message: opacity only, on the fast effects spring. No slide and
+ * no bounce, so a sent message lands in place. Decided once at mount, like
+ * useStrike, so a re-render (pending to confirmed) never replays it.
+ */
+export function useAppear(enabled = true) {
+  const reduced = useReducedMotion();
+  const [appears] = useState(enabled);
+  const [fade] = useState(() => new Animated.Value(appears ? 0 : 1));
+  useEffect(() => {
+    if (!appears || reduced) {
+      fade.setValue(1);
+      return;
+    }
+    const animation = Animated.spring(fade, { toValue: 1, ...FADE_FAST });
+    animation.start();
+    return () => animation.stop();
+  }, [appears, reduced, fade]);
+  return { opacity: fade };
 }

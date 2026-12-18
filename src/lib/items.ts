@@ -144,6 +144,99 @@ export function diffLines(diff: string): { text: string; tone: 'add' | 'remove' 
   }));
 }
 
+export type NumberedLine = { number: string; text: string; tone: 'add' | 'remove' | 'plain' };
+
+/**
+ * A unified diff as the panel draws it: each line with its number ("-12" in
+ * the old file, "+14" in the new one, "13" for context) and without its +/-
+ * marker. Hunk headers set the numbers and are dropped; file headers too.
+ * Before any hunk header, lines go unnumbered.
+ */
+export function numberedDiff(diff: string): NumberedLine[] {
+  const lines: NumberedLine[] = [];
+  let old = 0;
+  let next = 0;
+  let numbered = false;
+  for (const text of diff.split('\n')) {
+    const hunk = text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      old = Number(hunk[1]);
+      next = Number(hunk[2]);
+      numbered = true;
+      continue;
+    }
+    if (text.startsWith('+++') || text.startsWith('---') || text.startsWith('\\')) continue;
+    if (text.startsWith('+')) lines.push({ number: numbered ? `+${next++}` : '+', text: text.slice(1), tone: 'add' });
+    else if (text.startsWith('-')) lines.push({ number: numbered ? `-${old++}` : '-', text: text.slice(1), tone: 'remove' });
+    else {
+      lines.push({ number: numbered ? String(next) : '', text: text.startsWith(' ') ? text.slice(1) : text, tone: 'plain' });
+      old++;
+      next++;
+    }
+  }
+  while (lines.length && !lines[lines.length - 1].text && lines[lines.length - 1].tone === 'plain') lines.pop();
+  return lines;
+}
+
+/** Lines added and removed by some tool calls, from the host's counts or, failing that, their diffs. */
+export function toolCounts(tools: ToolItem[]): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const tool of tools) {
+    if (tool.added != null || tool.removed != null) {
+      added += tool.added ?? 0;
+      removed += tool.removed ?? 0;
+    } else if (tool.diff) {
+      for (const line of numberedDiff(tool.diff)) {
+        if (line.tone === 'add') added++;
+        else if (line.tone === 'remove') removed++;
+      }
+    }
+  }
+  return { added, removed };
+}
+
+/** A tool call's title in the panel: "Edited Composer.tsx" for an edit, else its label. */
+export function toolTitle(tool: ToolItem): string {
+  if (tool.diff && tool.path) return `Edited ${tool.path.split(/[\\/]/).pop()}`;
+  return tool.label;
+}
+
+export type ToolKind = 'edit' | 'run' | 'search' | 'read' | 'web' | 'other';
+
+/** What sort of work a tool call did, from its diff or its name. */
+export function toolKind(tool: ToolItem): ToolKind {
+  const name = (tool.name || tool.label).toLowerCase();
+  if (tool.diff || /edit|write|patch|replace/.test(name)) return 'edit';
+  if (/grep|glob|search|find/.test(name)) return 'search';
+  if (/bash|shell|powershell|exec|command|run/.test(name)) return 'run';
+  if (/read|view|open|cat\b/.test(name)) return 'read';
+  if (/web|fetch|http|browse|url/.test(name)) return 'web';
+  return 'other';
+}
+
+const PHRASES: Record<ToolKind, (n: number) => string> = {
+  edit: (n) => (n === 1 ? 'edited a file' : `edited ${n} files`),
+  run: (n) => (n === 1 ? 'ran a command' : `ran ${n} commands`),
+  search: (n) => (n === 1 ? 'searched files' : `searched ${n} times`),
+  read: (n) => (n === 1 ? 'read a file' : `read ${n} files`),
+  web: (n) => (n === 1 ? 'fetched a page' : `fetched ${n} pages`),
+  other: (n) => (n === 1 ? 'used a tool' : `used ${n} tools`),
+};
+
+/** A run of tool calls in words, kinds in the order they first came: "Edited a file, searched files (1 failed)". */
+export function toolRunTitle(tools: ToolItem[]): string {
+  const seen = new Map<ToolKind, { n: number; failed: number }>();
+  for (const tool of tools) {
+    const entry = seen.get(toolKind(tool)) ?? { n: 0, failed: 0 };
+    entry.n++;
+    if (tool.ok === false) entry.failed++;
+    seen.set(toolKind(tool), entry);
+  }
+  const text = [...seen].map(([kind, { n, failed }]) => PHRASES[kind](n) + (failed ? ` (${failed} failed)` : '')).join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Filters the slash menu for what is being typed after "/". */
 export function matchCommands<T extends { command: string; description: string }>(menu: T[], typed: string, limit = 6): T[] {
   if (!typed.startsWith('/') || typed.includes(' ')) return [];

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 
 import { useReducedMotion } from '../lib/motion';
+import { motionTokens, timingOf } from '../lib/motionTokens';
 import { type, usePalette } from '../lib/theme';
 import { LiveDot } from './ui';
 
@@ -22,21 +23,18 @@ export function BootPress({ milestones, detail }: { milestones: Milestone[]; det
       press.setValue(1);
       return;
     }
-    const animation = Animated.timing(press, {
-      toValue: 1,
-      duration: 900, // the biggest thing on screen presses slowest
-      easing: Easing.bezier(0.7, 0, 0.84, 0),
-      useNativeDriver: true,
-    });
+    // A one-shot intro nothing interrupts: the bezier fallback of the slow spatial token,
+    // whose curve overshoots once, so the emblem lands and settles.
+    const animation = Animated.timing(press, { toValue: 1, ...timingOf(motionTokens.spatial.expressive.slow) });
     animation.start();
     return () => animation.stop();
   }, [press, reduced]);
 
   const coin = {
-    opacity: press.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }),
+    opacity: press.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
     transform: [
-      { translateY: press.interpolate({ inputRange: [0, 0.7, 1], outputRange: [-14, 2, 0] }) },
-      { scale: press.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1.06, 0.99, 1] }) },
+      { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) },
+      { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1.06, 1] }) },
     ],
   };
 

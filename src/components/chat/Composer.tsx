@@ -19,6 +19,7 @@ import { matchCommands } from '../../lib/items';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
 import { Icon } from '../Icon';
+import type { IconName } from '../Icon';
 import { IconButton } from '../ui';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
@@ -174,17 +175,6 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
 
       {!draft && !running && shortcuts.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
-          {commands.length ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`All ${commands.length} commands`}
-              onPress={() => setPaletteOpen(true)}
-              style={[styles.chip, styles.chipRow, { borderColor: palette.accent, backgroundColor: palette.accent }]}
-            >
-              <Icon name="command" size={12} color={palette.ground} />
-              <Text style={[type.chip, { color: palette.ground }]}>ALL</Text>
-            </Pressable>
-          ) : null}
           {shortcuts.map((shortcut) => (
             <Pressable
               key={shortcut}
@@ -196,45 +186,6 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
             </Pressable>
           ))}
         </ScrollView>
-      ) : null}
-
-      {running ? (
-        <View style={styles.runRow}>
-          {elapsed ? (
-            <Text accessibilityLabel={`Working for ${elapsed}`} style={[type.chip, styles.clock, { color: palette.live, borderColor: palette.line }]}>
-              {elapsed}
-            </Text>
-          ) : null}
-          {code || bot ? (
-            <Text style={[type.meta, styles.grow, { color: palette.muted }]}>{bot ? 'Working · messages wait their turn' : 'Working · messages steer Nova'}</Text>
-          ) : (
-            <View style={styles.segment} accessibilityRole="radiogroup">
-              {(['steer', 'queue'] as const).map((value) => {
-                const on = deskMode === value;
-                return (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => setDeskMode(value)}
-                    style={[styles.segmentButton, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
-                  >
-                    <Text style={[type.chip, { color: on ? palette.ground : palette.ink }]}>{value.toUpperCase()}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Stop Nova"
-            onPress={onStop}
-            style={[styles.stop, { borderColor: palette.proof }]}
-          >
-            <Icon name="square" size={13} color={palette.proof} />
-            <Text style={[type.chip, { color: palette.proof }]}>STOP</Text>
-          </Pressable>
-        </View>
       ) : null}
 
       {images.length ? (
@@ -275,47 +226,65 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           </Pressable>
         </View>
       ) : (
-        <View style={[styles.row, { borderColor: palette.line, backgroundColor: palette.panel }]}>
-          {code ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Attach a photo"
-              accessibilityState={{ expanded: menu }}
-              onPress={() => setMenu((value) => !value)}
-              pressScale={0.9}
-              style={[styles.icon, { backgroundColor: palette.raised }]}
-            >
-              <Icon name="paperclip" size={20} color={palette.accent} />
-            </Pressable>
-          ) : null}
+        <View style={[styles.box, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={bot ? 'Message this bot…' : running ? (code ? 'Steer Nova…' : mode === 'queue' ? 'Queue a message…' : 'Steer the running turn…') : code ? 'Message Nova, or / for commands' : 'Message this task…'}
+            placeholder={bot ? 'Message this bot' : running ? (code ? 'Steer Nova' : mode === 'queue' ? 'Queue a message' : 'Steer the running turn') : code ? 'Message Nova, or / for commands' : 'Message this task'}
             placeholderTextColor={palette.muted}
             multiline
             accessibilityLabel="Message"
             style={[styles.input, { color: palette.ink }]}
           />
-          {(code || bot) && !canSend ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} pressScale={0.9} style={[styles.icon, { backgroundColor: palette.raised }]}>
-              <Icon name="mic" size={20} color={palette.accent} />
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={sendLabel}
-              accessibilityState={{ disabled: !canSend, busy }}
-              disabled={!canSend}
-              onPress={() => submit()}
-              style={({ pressed }) => [
-                styles.sendIcon,
-                canSend || busy ? { backgroundColor: palette.accent, opacity: pressed ? 0.85 : 1 } : { backgroundColor: palette.raised },
-              ]}
-            >
-              {busy ? <ActivityIndicator color={palette.ground} /> : <Icon name="arrow-up" size={22} color={canSend ? palette.ground : palette.muted} />}
-            </Pressable>
-          )}
+          <View style={styles.tools}>
+            {code ? <Round icon="plus" label="Attach a photo" expanded={menu} onPress={() => setMenu((value) => !value)} /> : null}
+            {running && !code && !bot ? (
+              <Round
+                icon={deskMode === 'queue' ? 'list' : 'navigation'}
+                label={`${deskMode === 'queue' ? 'Queueing' : 'Steering'}. Switch to ${deskMode === 'queue' ? 'steer' : 'queue'}`}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setDeskMode((value) => (value === 'queue' ? 'steer' : 'queue'));
+                }}
+              />
+            ) : null}
+            {running ? (
+              <View
+                accessible
+                accessibilityLabel={`Working${elapsed ? ` for ${elapsed}` : ''}. ${bot ? 'Messages wait their turn' : code ? 'Messages steer Nova' : deskMode === 'queue' ? 'Messages queue' : 'Messages steer'}`}
+                style={[styles.pill, { backgroundColor: palette.raised }]}
+              >
+                <Text style={[styles.pillText, { color: palette.ink }]}>Working</Text>
+                {elapsed ? <Text style={[styles.pillText, { color: palette.muted }]}>{elapsed}</Text> : null}
+              </View>
+            ) : code && commands.length ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`All ${commands.length} commands`}
+                onPress={() => setPaletteOpen(true)}
+                style={[styles.pill, { backgroundColor: palette.raised }]}
+              >
+                <Text style={[styles.pillText, { color: palette.ink }]}>Commands</Text>
+                <Text style={[styles.pillText, { color: palette.muted }]}>{commands.length}</Text>
+              </Pressable>
+            ) : null}
+            <View style={styles.grow} />
+            {(code || bot) && !canSend && !busy ? <Round icon="mic" label="Record a voice note" onPress={toggleRecording} /> : null}
+            {canSend || busy || (!code && !bot && !running) ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={sendLabel}
+                accessibilityState={{ disabled: !canSend, busy }}
+                disabled={!canSend}
+                onPress={() => submit()}
+                pressScale={0.9}
+                style={[styles.round, { backgroundColor: canSend || busy ? palette.accent : palette.raised }]}
+              >
+                {busy ? <ActivityIndicator color={palette.ground} /> : <Icon name="arrow-up" size={22} color={canSend ? palette.ground : palette.muted} />}
+              </Pressable>
+            ) : null}
+            {running ? <Round icon="square" label="Stop Nova" onPress={onStop} /> : null}
+          </View>
         </View>
       )}
       <CommandPalette open={palette_} commands={commands} onClose={() => setPaletteOpen(false)} onChoose={(command) => setDraft(`/${command} `)} />
@@ -376,6 +345,23 @@ function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; 
   );
 }
 
+/** A round tool button in the composer's bottom row. */
+function Round({ icon, label, expanded, onPress }: { icon: IconName; label: string; expanded?: boolean; onPress: () => void }) {
+  const palette = usePalette();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      onPress={onPress}
+      pressScale={0.9}
+      style={[styles.round, { backgroundColor: palette.raised }]}
+    >
+      <Icon name={icon} size={20} color={palette.ink} />
+    </Pressable>
+  );
+}
+
 function MenuButton({ label, onPress }: { label: string; onPress: () => void }) {
   const palette = usePalette();
   return (
@@ -388,16 +374,16 @@ function MenuButton({ label, onPress }: { label: string; onPress: () => void }) 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 12, paddingTop: 8, gap: 8 },
   grow: { flex: 1 },
-  row: { flexDirection: 'row', gap: 6, alignItems: 'flex-end', borderWidth: 1, borderRadius: 30, padding: 6 },
+  // One rounded box: the message on top, the tool row beneath it.
+  box: { borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8, gap: 4 },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: radius.pill },
+  pillText: { fontFamily: fonts.mono, fontSize: 13 },
   suggestions: { borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden' },
   suggestion: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },
   chips: { gap: 8 },
   chip: { borderWidth: 1, borderRadius: radius.pill, minHeight: 34, paddingHorizontal: 14, justifyContent: 'center' },
-  runRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  clock: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, paddingHorizontal: 12, textAlignVertical: 'center', lineHeight: 34, overflow: 'hidden' },
-  segment: { flexDirection: 'row', gap: 6, flex: 1 },
-  segmentButton: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, paddingHorizontal: 14, justifyContent: 'center' },
-  stop: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, minWidth: 64, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   attachments: { flexDirection: 'row', gap: 8 },
   attachment: { width: 56, height: 56, borderWidth: 1, borderRadius: radius.field, overflow: 'hidden' },
   remove: { position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
@@ -406,12 +392,9 @@ const styles = StyleSheet.create({
   note: { paddingHorizontal: 2 },
   recording: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 30, minHeight: 56, paddingHorizontal: 12 },
   dot: { width: 10, height: 10, borderRadius: 5 },
-  small: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
-  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, paddingHorizontal: 8, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
   sendIcon: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
-  chipRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  input: { paddingHorizontal: 10, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 16, minHeight: 48, maxHeight: 160 },
   palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 18, paddingTop: 6, gap: 10 },
-  search: { flex: 0 },
+  search: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 16 },
   paletteRow: { borderBottomWidth: 1, minHeight: 52, paddingVertical: 8, justifyContent: 'center', gap: 2 },
 });

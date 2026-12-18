@@ -133,8 +133,10 @@ The app follows `../DESIGN.md` (Phosphor), translated to the phone:
   Red and the live dot are signals only.
 - **Type:** Instrument Serif for titles and die headers, Geist Mono for everything else.
 - **Shape:** radius 0; depth is rule weight (1px hairlines, 2px plate edges), never shadow.
-- **Motion:** one verb, strike and settle (`src/lib/motion.ts`). Plates press slower than rows,
-  rows slower than chips. Entrances are staggered, and nothing moves under reduced motion.
+- **Motion:** Material 3 Expressive springs (`src/lib/motionTokens.ts`, used through
+  `src/lib/motion.ts`). Spatial springs move things and may rebound a little; effects springs
+  fade and recolour and never overshoot. All of it runs on the native driver, and nothing moves
+  under reduced motion. New chat messages only fade in, so a sent message never slides or bounces.
 - **Furniture:** die headers (cyan mono number over a serif title), punched assay chips, and the
   cyan-cornered mount around the QR scanner.
 - **Touch:** 44px targets everywhere; text is never smaller than 11px.

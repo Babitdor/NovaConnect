@@ -16,7 +16,7 @@ import { onOpened, registerPush, taken } from '../lib/notify';
 import { useSession } from '../lib/session';
 import { useKeyboardHeight } from '../lib/useKeyboard';
 import { getItem, setItem } from '../lib/storage';
-import { SLIDE, SETTLE, useReducedMotion } from '../lib/motion';
+import { FADE, INDICATOR, SETTLE, useReducedMotion } from '../lib/motion';
 import { radius, type, usePalette } from '../lib/theme';
 import { Pressable } from '../components/Press';
 
@@ -28,24 +28,24 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ];
 const KEY = 'novaconnect.tab';
 const PAD = 28;
+/** The lit tab's pill: a compact capsule centred in its cell. */
+const PILL = 76;
 
-/** A pane that settles in when its tab opens: a short rise and fade on a spring. */
+/** A pane that settles in when its tab opens: a short rise on a spatial spring, a fade on an effects spring. */
 function Pane({ on, children }: { on: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
-  const [progress] = useState(() => new Animated.Value(1));
+  const [rise] = useState(() => new Animated.Value(0));
+  const [fade] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (!on || reduced) return;
-    progress.setValue(0);
-    Animated.spring(progress, { toValue: 1, ...SETTLE }).start();
-  }, [on, reduced, progress]);
+    rise.setValue(14);
+    fade.setValue(0);
+    const animation = Animated.parallel([Animated.spring(rise, { toValue: 0, ...SETTLE }), Animated.spring(fade, { toValue: 1, ...FADE })]);
+    animation.start();
+    return () => animation.stop();
+  }, [on, reduced, rise, fade]);
   return (
-    <Animated.View
-      style={[
-        styles.fill,
-        !on && styles.hidden,
-        { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
-      ]}
-    >
+    <Animated.View style={[styles.fill, !on && styles.hidden, { opacity: fade, transform: [{ translateY: rise }] }]}>
       {children}
     </Animated.View>
   );
@@ -108,15 +108,16 @@ export default function Home() {
 
   const [barWidth, setBarWidth] = useState(0);
   const cell = tabs.length ? (barWidth - PAD * 2) / tabs.length : 0;
+  const pillWidth = Math.min(cell, PILL);
   const reduced = useReducedMotion();
   const [pill] = useState(() => new Animated.Value(0));
   const index = Math.max(0, tabs.findIndex((t) => t.id === active));
   useEffect(() => {
     if (!cell) return;
-    const to = PAD + index * cell;
+    const to = PAD + index * cell + (cell - pillWidth) / 2;
     if (reduced) pill.setValue(to);
-    else Animated.spring(pill, { toValue: to, ...SLIDE }).start();
-  }, [index, cell, reduced, pill]);
+    else Animated.spring(pill, { toValue: to, ...INDICATOR }).start();
+  }, [index, cell, pillWidth, reduced, pill]);
   const nav = { go: choose, bots: desk.length > 0 };
 
   return (
@@ -146,7 +147,7 @@ export default function Home() {
             onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
             style={[styles.tabbar, { paddingBottom: Math.max(insets.bottom, 10), backgroundColor: palette.ground }]}
           >
-            {cell ? <Animated.View style={[styles.pill, { width: cell, backgroundColor: palette.raised, transform: [{ translateX: pill }] }]} /> : null}
+            {cell ? <Animated.View style={[styles.pill, { width: pillWidth, backgroundColor: palette.raised, transform: [{ translateX: pill }] }]} /> : null}
             {tabs.map(({ id, label, icon }) => {
               const on = id === active;
               const count = id === 'code' ? code.length : desk.length;
@@ -160,7 +161,7 @@ export default function Home() {
                   pressScale={0.88}
                   style={styles.tab}
                 >
-                  <Icon name={icon} size={24} color={on ? palette.accent : palette.muted} />
+                  <Icon name={icon} size={24} color={on ? palette.ink : palette.muted} />
                 </Pressable>
               );
             })}
@@ -174,7 +175,7 @@ export default function Home() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: 'none' },
-  // Icons only, as in the reference; the lit tab sits on a pill that springs between cells.
+  // Icons only; the lit tab sits on a compact pill that springs between cells.
   tabbar: { flexDirection: 'row', paddingHorizontal: PAD, paddingTop: 8 },
   tab: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center' },
   pill: { position: 'absolute', top: 8, left: 0, height: 56, borderRadius: radius.pill },

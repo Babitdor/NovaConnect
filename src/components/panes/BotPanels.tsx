@@ -610,7 +610,7 @@ function Field({
         editable={editable}
         keyboardType={keyboard}
         accessibilityLabel={label}
-        style={[shared.input, multiline && { minHeight: tall ? 220 : 90, paddingTop: 10, textAlignVertical: 'top' }, { color: palette.ink, borderColor: palette.line }]}
+        style={[shared.input, multiline && { minHeight: tall ? 220 : 90, borderRadius: radius.field, paddingTop: 12, paddingBottom: 12, textAlignVertical: 'top' }, { color: palette.ink, borderColor: palette.line }]}
       />
     </View>
   );
