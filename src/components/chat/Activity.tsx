@@ -1,17 +1,19 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { capabilitiesOf, jobLogs, listJobs, restartJob, stopJob } from '../../lib/api';
 import type { Computer, Job } from '../../lib/api';
 import { activityLine, activityOf } from '../../lib/items';
 import type { Item } from '../../lib/items';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
 import { Icon } from '../Icon';
 import { Button, Chip, IconButton } from '../ui';
 import { SubagentRow, TodoCard, ToolCard } from './ItemRow';
+import { Sheet } from '../Sheet';
+import { Pressable } from '../Press';
 
 const JOBS_MS = 3000;
 const LOGS_MS = 2000;
@@ -96,9 +98,8 @@ function ActivitySheet({
   };
 
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={logsOf ? () => setLogsOf(null) : close}>
-      <Pressable accessibilityLabel="Close" onPress={close} style={[StyleSheet.absoluteFill, styles.scrim]} />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.accent }]}>
+    <Sheet open={open} onClose={logsOf ? () => setLogsOf(null) : close} style={[styles.sheet, { paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.accent }]}>
+      <>
         {logsOf ? (
           <JobLogs computer={computer} job={logsOf} onBack={() => setLogsOf(null)} onChanged={loadJobs} />
         ) : (
@@ -133,8 +134,8 @@ function ActivitySheet({
             </ScrollView>
           </>
         )}
-      </View>
-    </Modal>
+      </>
+    </Sheet>
   );
 }
 
@@ -265,14 +266,13 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   strip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingHorizontal: 12, borderBottomWidth: 1 },
   dot: { width: 8, height: 8 },
-  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '12%', borderTopWidth: 2, paddingHorizontal: 16, paddingTop: 10, gap: 10 },
+  sheet: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, position: 'absolute', left: 0, right: 0, bottom: 0, top: '12%', borderTopWidth: 1, paddingHorizontal: 18, paddingTop: 6, gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   body: { gap: 18, paddingBottom: 24 },
   section: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  job: { borderWidth: 1, borderLeftWidth: 3, padding: 10, gap: 6 },
-  logs: { flex: 1, borderWidth: 1 },
+  job: { borderRadius: radius.field, borderWidth: 1, padding: 12, gap: 6 },
+  logs: { borderRadius: radius.field, overflow: 'hidden', flex: 1, borderWidth: 1 },
   logsBody: { padding: 10 },
   mono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17 },
 });

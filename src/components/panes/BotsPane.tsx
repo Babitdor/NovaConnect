@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import * as Linking from 'expo-linking';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardScroll } from '../KeyboardScroll';
@@ -31,7 +31,7 @@ import { emptyView, fold } from '../../lib/botView';
 import type { Card, View as BotView } from '../../lib/botView';
 import { rowsOf } from '../../lib/items';
 import type { Row } from '../../lib/items';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
@@ -46,7 +46,9 @@ import type { Attachment } from '../chat/Composer';
 import { ItemRow, ToolGroup } from '../chat/ItemRow';
 import { Button, Chip, IconButton } from '../ui';
 import { BotPanel, BotEditor } from './BotPanels';
-import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
+import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
+import { Sheet } from '../Sheet';
+import { Pressable } from '../Press';
 
 /** NovaDesk's Bots: a list of bots, the chosen one's chat, and its panels. */
 export function BotsPane({ computers }: { computers: Computer[] }) {
@@ -99,7 +101,7 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
   }, [computer, fail]);
   usePoll(load, 3000, !!computer && !unsupported);
 
-  if (!computer) return <EmptyPane title="Your Bots, in your pocket." body="Pair NovaDesk to talk to its Bots from here." />;
+  if (!computer) return <EmptyPane title="NovaBots, in your pocket." body="Pair NovaDesk to talk to its bots from here." />;
   if (unsupported) {
     return (
       <View style={styles.center}>
@@ -116,7 +118,8 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
   return (
     <View style={styles.fill}>
       <PaneBar
-        leading={<IconButton icon="menu" label="Bots" onPress={() => setDrawer(true)} />}
+        title={bot?.name ?? 'NovaBots'}
+        leading={<IconButton icon="menu" label="NovaBots" onPress={() => setDrawer(true)} />}
         actions={
           bot ? (
             <>
@@ -138,13 +141,13 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
       >
         <View style={styles.titleRow}>
           {bot ? <Avatar bot={bot} /> : null}
-          <Text numberOfLines={1} style={[type.small, styles.grow, { color: palette.ink, fontFamily: fonts.monoBold }]}>
-            {bot?.name ?? 'No bot'}
-            <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>{bot ? (running ? ' · working' : bot.kind === 'room' ? ` · ${bot.members.length} members` : ' · idle') : ''}</Text>
+          <Text numberOfLines={1} style={[type.meta, styles.grow, { color: palette.muted }]}>
+            {bot ? (running ? 'working' : bot.kind === 'room' ? `${bot.members.length} members` : 'idle') : 'No bot'}
           </Text>
         </View>
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>
+      <PaneCard>
       {bot && roster ? (
         <BotChat key={`${computer.id}:${bot.id}:${bot.generation}`} computer={computer} bot={bot} running={running} call={call} onEndCall={() => setCall(false)} onChanged={load} onError={fail} />
       ) : (
@@ -153,6 +156,7 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
           <Button label="Make a bot" onPress={() => setEditing({ kind: 'agent', avatarShape: 'blob', avatarColor: 'blue', members: [] })} />
         </View>
       )}
+      </PaneCard>
       <BotDrawer
         open={drawer}
         roster={roster}
@@ -585,6 +589,8 @@ function BotDrawer({
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const panel = Math.min(360, width * 0.86);
   const [query, setQuery] = useState('');
   const [acting, setActing] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -603,9 +609,9 @@ function BotDrawer({
   };
 
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close bots" onPress={onClose} style={[StyleSheet.absoluteFill, styles.scrim]} />
-      <View style={[styles.drawer, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.line }]}>
+    <Sheet open={open} onClose={onClose} closeLabel="Close bots" edge="left" panel={panel} style={[styles.drawer, { width: panel, paddingTop: insets.top + 12, backgroundColor: palette.ground, borderColor: palette.line }]}>
+      <>
+        <DrawerHead onNavigate={onClose} />
         <View style={styles.titleRow}>
           <Text style={[type.title, styles.grow, { color: palette.ink }]}>Bots</Text>
           <Small label="+ Bot" onPress={() => onNew(false)} />
@@ -662,8 +668,9 @@ function BotDrawer({
           })}
           {!bots.length ? <Text style={[type.small, { color: palette.muted }]}>{q ? 'No bot matches.' : 'No bots yet.'}</Text> : null}
         </KeyboardScroll>
-      </View>
-    </Modal>
+        <DrawerFoot onNavigate={onClose} />
+      </>
+    </Sheet>
   );
 }
 
@@ -675,14 +682,13 @@ export const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   log: { padding: 14, gap: 10, flexGrow: 1 },
   note: { paddingHorizontal: 14, paddingBottom: 4 },
-  card: { borderWidth: 2, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
+  card: { borderWidth: 1, borderRadius: radius.plate, marginHorizontal: 12, marginBottom: 8, padding: 14, gap: 8 },
   cardText: { maxHeight: 180 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  rowActions: { borderWidth: 1, padding: 8, marginTop: 4 },
-  small: { borderWidth: 1, minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
-  input: { borderWidth: 1, minHeight: 44, paddingHorizontal: 12, fontFamily: fonts.mono, fontSize: 14 },
-  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-  drawer: { position: 'absolute', left: 0, right: 0, bottom: 0, top: 40, borderTopWidth: 2, paddingHorizontal: 14, gap: 12 },
+  rowActions: { borderWidth: 1, borderRadius: radius.plate, padding: 8, marginTop: 4 },
+  small: { borderWidth: 1, borderRadius: radius.pill, minHeight: 40, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  input: { borderWidth: 1, minHeight: 44, paddingHorizontal: 16, borderRadius: radius.pill, fontFamily: fonts.mono, fontSize: 14 },
+  drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 1, borderTopRightRadius: radius.card, borderBottomRightRadius: radius.card, paddingHorizontal: 18, gap: 12 },
   list: { gap: 4, paddingBottom: 24 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 10, borderWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 12, borderWidth: 1, borderRadius: radius.field },
 });

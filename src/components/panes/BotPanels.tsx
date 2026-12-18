@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Input } from '../Input';
@@ -35,13 +35,14 @@ import {
 import { filesIn, libraryRows } from '../../lib/library';
 import type { App, Bot, Frame, LibraryFile, Note, PolicyMode, Roster, Routine, RoutineSpec, ScreenStatus, Skill } from '../../lib/bots';
 import { b64d } from '../../lib/crypto';
-import { type, usePalette } from '../../lib/theme';
+import { type, usePalette, radius } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
 import { Markdown } from '../Markdown';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Button, Chip, IconButton } from '../ui';
 import { Small, styles as shared } from './BotsPane';
+import { Pressable } from '../Press';
 
 type Tab = 'screen' | 'work' | 'files' | 'apps';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -198,7 +199,7 @@ function ScreenTab({ computer, bot }: { computer: Computer; bot: Bot }) {
             const point = at(event.nativeEvent.locationX, event.nativeEvent.locationY);
             if (point) void input({ action: 'right_click', ...point });
           }}
-          style={{ borderWidth: manual ? 2 : 1, borderColor: manual ? palette.accent : palette.line }}
+          style={{ borderWidth: manual ? 2 : 1, borderColor: manual ? palette.accent : palette.line, borderRadius: radius.field, overflow: 'hidden' }}
         >
           <Image source={{ uri: `data:image/jpeg;base64,${frame.data}` }} style={{ width: '100%', aspectRatio: frame.width / frame.height }} contentFit="contain" transition={0} />
         </Pressable>
@@ -745,7 +746,7 @@ const styles = StyleSheet.create({
   panelTab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3, borderBottomWidth: 2, marginBottom: -1 },
   body: { padding: 14, gap: 12 },
   gap: { gap: 6 },
-  item: { borderWidth: 1, padding: 10, gap: 6 },
+  item: { borderWidth: 1, borderRadius: radius.field, padding: 12, gap: 6 },
   preview: { width: '100%', aspectRatio: 1 },
   swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 2 },
 });

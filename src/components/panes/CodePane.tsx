@@ -1,15 +1,19 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { listTasks } from '../../lib/api';
 import type { Computer, Task } from '../../lib/api';
-import { type, usePalette } from '../../lib/theme';
+import { radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
-import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
+import { Sheet } from '../Sheet';
+import { IconButton } from '../ui';
+import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
+import { Pressable } from '../Press';
 
 /**
  * NovaCode: the main session and every /session new tab, each a chip; the
@@ -17,6 +21,10 @@ import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
  */
 export function CodePane({ computers }: { computers: Computer[] }) {
   const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const panel = Math.min(360, width * 0.86);
+  const [drawer, setDrawer] = useState(false);
   const { computer, choose } = useTabComputer('code', computers);
   const { fail } = useHostError();
   const [sessions, setSessions] = useState<Task[]>([]);
@@ -85,62 +93,82 @@ export function CodePane({ computers }: { computers: Computer[] }) {
     );
   }
 
+  const attention = sessions.some((t) => t.id !== session && ((t.approvals ?? 0) > 0 || (t.rev ?? 0) > (seen[t.id] ?? Infinity)));
+  const choose_ = (id: string, rev?: number) => {
+    setSession(id);
+    setSeen((old) => ({ ...old, [id]: rev ?? 0 }));
+    setDrawer(false);
+  };
+
   return (
     <View style={styles.fill}>
-      <PaneBar>
+      <PaneBar title="NovaCode" leading={<IconButton icon="menu" label="Sessions" dot={attention} onPress={() => setDrawer(true)} />}>
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>
-      {sessions.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.sessions, { borderColor: palette.line }]} contentContainerStyle={styles.sessionRow}>
-          {sessions.map((task) => {
-            const on = task.id === session;
-            const waiting = task.approvals ?? 0;
-            const unread = !on && (task.rev ?? 0) > (seen[task.id] ?? Infinity);
-            return (
-              <Pressable
-                key={task.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${task.title}${task.state === 'running' ? ', working' : ''}${waiting ? `, ${waiting} waiting for approval` : unread ? ', new activity' : ''}`}
-                onPress={() => {
-                  setSession(task.id);
-                  setSeen((old) => ({ ...old, [task.id]: task.rev ?? 0 }));
-                }}
-                style={[styles.session, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
-              >
-                {task.state === 'running' ? <View style={[styles.dot, { backgroundColor: on ? palette.ground : palette.live }]} /> : null}
-                <Text numberOfLines={1} style={[type.chip, { color: on ? palette.ground : palette.ink }]}>
-                  {(task.main ? 'main' : task.title || 'session').toUpperCase()}
-                </Text>
-                {waiting ? (
-                  <Text style={[type.chip, styles.badge, { color: palette.ground, backgroundColor: palette.proof }]}>{`! ${waiting}`}</Text>
-                ) : unread ? (
-                  <View style={[styles.unread, { backgroundColor: on ? palette.ground : palette.accent }]} />
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-      <Conversation
-        key={`${computer.id}:${session}`}
-        computer={computer}
-        taskId={session}
-        host="code"
-        onError={fail}
-        jobs={jobs}
-        empty={{ title: 'Nothing struck yet.', body: 'Message Nova, type / for commands, or attach a photo. Replies, tools and thinking appear here as they happen.' }}
-      />
+      <PaneCard>
+        <Conversation
+          key={`${computer.id}:${session}`}
+          computer={computer}
+          taskId={session}
+          host="code"
+          onError={fail}
+          jobs={jobs}
+          empty={{ title: 'Nothing struck yet.', body: 'Message Nova, type / for commands, or attach a photo. Replies, tools and thinking appear here as they happen.' }}
+        />
+      </PaneCard>
+      <Sheet
+        open={drawer}
+        onClose={() => setDrawer(false)}
+        closeLabel="Close sessions"
+        edge="left"
+        panel={panel}
+        style={[styles.drawer, { width: panel, paddingTop: insets.top + 12, backgroundColor: palette.ground, borderColor: palette.line }]}
+      >
+        <>
+          <DrawerHead onNavigate={() => setDrawer(false)} />
+          <Text style={[type.chip, { color: palette.muted }]}>SESSIONS</Text>
+          <ScrollView contentContainerStyle={styles.list}>
+            {sessions.map((task) => {
+              const on = task.id === session;
+              const waiting = task.approvals ?? 0;
+              const unread = !on && (task.rev ?? 0) > (seen[task.id] ?? Infinity);
+              return (
+                <Pressable
+                  key={task.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${task.main ? 'main' : task.title || 'session'}${task.state === 'running' ? ', working' : ''}${waiting ? `, ${waiting} waiting for approval` : unread ? ', new activity' : ''}`}
+                  onPress={() => choose_(task.id, task.rev)}
+                  style={[styles.session, { borderColor: on ? palette.accent : 'transparent', backgroundColor: on ? palette.panel : 'transparent' }]}
+                >
+                  <View style={[styles.dot, { backgroundColor: task.state === 'running' ? palette.live : 'transparent', borderColor: palette.line }]} />
+                  <Text numberOfLines={1} style={[type.body, styles.grow, { color: palette.ink }]}>
+                    {task.main ? 'main' : task.title || 'session'}
+                  </Text>
+                  {waiting ? (
+                    <Text style={[type.chip, styles.badge, { color: palette.ground, backgroundColor: palette.proof }]}>{`! ${waiting}`}</Text>
+                  ) : unread ? (
+                    <View style={[styles.unread, { backgroundColor: palette.accent }]} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            {!sessions.length ? <Text style={[type.small, { color: palette.muted }]}>No sessions yet.</Text> : null}
+          </ScrollView>
+          <DrawerFoot onNavigate={() => setDrawer(false)} />
+        </>
+      </Sheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  sessions: { borderBottomWidth: 1, flexGrow: 0 },
-  sessionRow: { gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
-  session: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, minHeight: 36, paddingHorizontal: 12, maxWidth: 200 },
-  dot: { width: 6, height: 6 },
-  unread: { width: 7, height: 7, borderRadius: 4 },
-  badge: { paddingHorizontal: 4 },
+  grow: { flex: 1 },
+  drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 1, borderTopRightRadius: radius.card, borderBottomRightRadius: radius.card, paddingHorizontal: 18, gap: 12 },
+  list: { gap: 4, paddingBottom: 16 },
+  session: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderWidth: 1, borderRadius: radius.field },
+  dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1 },
+  unread: { width: 8, height: 8, borderRadius: 4 },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, overflow: 'hidden' },
 });

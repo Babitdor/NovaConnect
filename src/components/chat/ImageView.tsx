@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readImage } from '../../lib/api';
 import type { Computer } from '../../lib/api';
-import { type, usePalette } from '../../lib/theme';
+import { type, usePalette, radius } from '../../lib/theme';
+import { Pressable } from '../Press';
 
 /** An image Nova showed or read: fetched on demand, tapped open full screen. */
 export function ImageView({
@@ -88,10 +89,10 @@ export function ImageView({
 
 const styles = StyleSheet.create({
   wrap: { gap: 6 },
-  frame: { borderWidth: 1, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
+  frame: { borderRadius: radius.field, borderWidth: 1, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
   center: { textAlign: 'center' },
   viewer: { flex: 1 },
   zoom: { flexGrow: 1, justifyContent: 'center' },
   full: { width: '100%', height: '100%', minHeight: 300 },
-  close: { position: 'absolute', right: 12, minHeight: 44, minWidth: 64, paddingHorizontal: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  close: { borderRadius: radius.pill, position: 'absolute', right: 12, minHeight: 44, minWidth: 64, paddingHorizontal: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

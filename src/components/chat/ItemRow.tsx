@@ -1,18 +1,19 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
 
 import { readItem } from '../../lib/api';
 import type { Computer } from '../../lib/api';
 import { diffLines, toolRunSummary, toolSummary } from '../../lib/items';
 import type { Item, ToolItem } from '../../lib/items';
 import { useReducedMotion, useStrike } from '../../lib/motion';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { Icon } from '../Icon';
 import { Markdown } from '../Markdown';
 import { Chip } from '../ui';
 import { ImageView } from './ImageView';
+import { Pressable } from '../Press';
 
 type Props = {
   item: Item;
@@ -416,14 +417,14 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1 },
-  user: { alignSelf: 'flex-end', maxWidth: '88%', borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
+  user: { borderRadius: radius.plate, alignSelf: 'flex-end', maxWidth: '88%', borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  assistant: { borderWidth: 1, borderLeftWidth: 2, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
+  assistant: { borderRadius: radius.plate, borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   caret: { width: 8, height: 14 },
-  thinking: { borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10, gap: 6, minHeight: 40, justifyContent: 'center' },
+  thinking: { borderRadius: radius.field, borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10, gap: 6, minHeight: 40, justifyContent: 'center' },
   thought: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 18 },
-  tool: { borderWidth: 1 },
-  group: { borderWidth: 1, borderStyle: 'dashed' },
+  tool: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1 },
+  group: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1, borderStyle: 'dashed' },
   groupBody: { paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
   toolHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10 },
   glyph: { width: 18, alignItems: 'center' },
@@ -432,12 +433,12 @@ const styles = StyleSheet.create({
   code: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17, padding: 8 },
   diff: { padding: 8 },
   diffLine: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17 },
-  more: { borderWidth: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  card: { borderWidth: 1, padding: 12, gap: 8 },
+  more: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: radius.plate, borderWidth: 1, padding: 12, gap: 8 },
   todo: { flexDirection: 'row', gap: 6 },
-  subagent: { borderWidth: 1, borderLeftWidth: 2, paddingVertical: 8, paddingHorizontal: 10, gap: 4 },
+  subagent: { borderRadius: radius.field, borderWidth: 1, paddingVertical: 8, paddingHorizontal: 10, gap: 4 },
   team: { borderLeftWidth: 1, paddingLeft: 10, gap: 4, borderColor: 'transparent' },
   options: { gap: 6 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 44, paddingHorizontal: 12 },
-  notice: { borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10 },
+  option: { borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 44, paddingHorizontal: 12 },
+  notice: { borderRadius: radius.field, borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10 },
 });

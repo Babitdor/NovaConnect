@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { fonts, type, usePalette } from '../lib/theme';
+import { fonts, type, usePalette, radius } from '../lib/theme';
 
 /**
  * The Markdown Nova writes, read on a phone: headings (engraved serif), lists,
@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
   doc: { gap: 8 },
   h3: { fontFamily: fonts.monoBold, fontSize: 15, lineHeight: 22 },
   inline: { fontFamily: fonts.mono, fontSize: 14 },
-  pre: { borderWidth: 1, padding: 10, gap: 4 },
+  pre: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1, padding: 10, gap: 4 },
   lang: { opacity: 0.9 },
   code: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 },
   item: { flexDirection: 'row', gap: 8 },

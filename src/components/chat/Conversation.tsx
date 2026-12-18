@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,7 +19,7 @@ import type { Approval, Command, Computer, Project } from '../../lib/api';
 import { afterSend } from '../../lib/afterSend';
 import { rowsOf } from '../../lib/items';
 import type { Row } from '../../lib/items';
-import { fonts, type, usePalette, useTheme } from '../../lib/theme';
+import { fonts, type, usePalette, useTheme, radius } from '../../lib/theme';
 import { useConversation } from '../../lib/useConversation';
 import { useElapsed } from '../../lib/useElapsed';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
@@ -30,6 +30,8 @@ import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
 import { ItemRow, ToolGroup } from './ItemRow';
+import { Sheet } from '../Sheet';
+import { Pressable } from '../Press';
 
 const CODE_SHORTCUTS = ['/goal', '/btw', '/redirect', '/compact', '/model'];
 const DESK_SHORTCUTS = ['/new', '/compress'];
@@ -345,9 +347,8 @@ function FolderSheet({
 }) {
   const palette = usePalette();
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, styles.scrim]} />
-      <View style={[styles.sheet, { paddingBottom: bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
+    <Sheet open={open} onClose={onClose} style={[styles.sheet, { paddingBottom: bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
+      <>
         <Text style={[type.title, { color: palette.ink }]}>Choose a folder</Text>
         <Text style={[type.small, { color: palette.muted }]}>
           NovaDesk has no folder open. Pick where this task works; NovaDesk opens it and sends your message.
@@ -374,8 +375,8 @@ function FolderSheet({
           )}
         </ScrollView>
         <Button label="Cancel" kind="ghost" onPress={onClose} />
-      </View>
-    </Modal>
+      </>
+    </Sheet>
   );
 }
 
@@ -385,15 +386,14 @@ const styles = StyleSheet.create({
   banner: { borderBottomWidth: 1, paddingHorizontal: 16, paddingVertical: 6 },
   log: { padding: 14, gap: 10, flexGrow: 1 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 80, paddingHorizontal: 24 },
-  working: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 12, minHeight: 40 },
+  working: { borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 12, minHeight: 40 },
   dot: { width: 8, height: 8 },
-  jump: { position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
-  approval: { borderWidth: 2, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
+  jump: { borderRadius: radius.pill, position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  approval: { borderRadius: radius.plate, borderWidth: 1, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
   approvalText: { maxHeight: 200 },
   approvalActions: { flexDirection: 'row', gap: 8 },
   sendError: { paddingHorizontal: 14, paddingBottom: 4 },
-  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 2, padding: 18, gap: 12, maxHeight: '75%' },
+  sheet: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, padding: 18, gap: 12, maxHeight: '75%' },
   folders: { flexGrow: 0 },
-  folder: { borderWidth: 1, minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, justifyContent: 'center' },
+  folder: { borderRadius: radius.field, borderWidth: 1, minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, justifyContent: 'center' },
 });

@@ -17,6 +17,7 @@ const dark = {
   proof: '#B96F6E',
   live: '#B3A7AC',
   muted: 'rgba(250, 217, 182, 0.72)',
+  raised: 'rgba(250, 217, 182, 0.09)',
   line: 'rgba(250, 217, 182, 0.26)',
   screen: '#0A1215',
 };
@@ -29,6 +30,7 @@ const light: typeof dark = {
   proof: '#9E4A52',
   live: '#6B5B7A',
   muted: 'rgba(10, 18, 21, 0.74)',
+  raised: 'rgba(10, 18, 21, 0.07)',
   line: 'rgba(10, 18, 21, 0.22)',
   screen: '#FFF7EC',
 };
@@ -44,6 +46,7 @@ const neon: Palette = {
   proof: '#FF5C7A',
   live: '#F5B740',
   muted: 'rgba(207, 232, 220, 0.70)',
+  raised: 'rgba(207, 232, 220, 0.09)',
   line: 'rgba(57, 229, 140, 0.28)',
   screen: '#030807',
 };
@@ -56,6 +59,7 @@ const amber: Palette = {
   proof: '#FF5F3A',
   live: '#9FD86B',
   muted: 'rgba(255, 217, 160, 0.70)',
+  raised: 'rgba(255, 217, 160, 0.09)',
   line: 'rgba(255, 176, 0, 0.28)',
   screen: '#0A0601',
 };
@@ -68,6 +72,7 @@ const midnight: Palette = {
   proof: '#F7768E',
   live: '#9ECE6A',
   muted: 'rgba(227, 232, 247, 0.70)',
+  raised: 'rgba(227, 232, 247, 0.09)',
   line: 'rgba(122, 162, 247, 0.26)',
   screen: '#070A14',
 };
@@ -80,6 +85,7 @@ const synth: Palette = {
   proof: '#FF5370',
   live: '#7FDBCA',
   muted: 'rgba(248, 225, 244, 0.70)',
+  raised: 'rgba(248, 225, 244, 0.09)',
   line: 'rgba(255, 122, 198, 0.26)',
   screen: '#100817',
 };
@@ -92,6 +98,7 @@ const paper: Palette = {
   proof: '#B3261E',
   live: '#2E7D32',
   muted: 'rgba(28, 27, 25, 0.72)',
+  raised: 'rgba(28, 27, 25, 0.09)',
   line: 'rgba(28, 27, 25, 0.20)',
   screen: '#FFFFFF',
 };
@@ -123,6 +130,12 @@ export const fonts = {
   monoMedium: 'GeistMono_500Medium',
   monoBold: 'GeistMono_600SemiBold',
 };
+
+/**
+ * Geometry. The layout is rounded (pills, circles, a curved content card); the
+ * edge is still a hairline, never a shadow or a blur.
+ */
+export const radius = { pill: 999, card: 32, plate: 20, field: 16, chip: 10 } as const;
 
 /** Type scale: body 16/1.6, metadata never below 11. */
 export const type = {

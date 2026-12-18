@@ -1,20 +1,21 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Input } from '../Input';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { archiveTask, createAgentTask, listTasks, pinTask, renameTask } from '../../lib/api';
 import type { Computer, Project, Task } from '../../lib/api';
-import { useReducedMotion } from '../../lib/motion';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
 import { Button, Chip, IconButton } from '../ui';
-import { ComputerChip, EmptyPane, PaneBar, useTabComputer } from './shared';
+import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
+import { Sheet } from '../Sheet';
+import { Pressable } from '../Press';
 
 const AGENTS: { id: string; name: string }[] = [
   { id: '', name: 'Default' },
@@ -29,7 +30,6 @@ const AGENTS: { id: string; name: string }[] = [
 
 /** NovaDesk: a sidebar of tasks, and the chosen task's conversation. */
 export function DeskPane({ computers }: { computers: Computer[] }) {
-  const palette = usePalette();
   const { computer, choose } = useTabComputer('desk', computers);
   const { fail } = useHostError();
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -93,19 +93,13 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
   return (
     <View style={styles.fill}>
       <PaneBar
+        title={task?.title || 'NovaDesk'}
         leading={<IconButton icon="menu" label="Tasks" onPress={() => setDrawer(true)} />}
         actions={<IconButton icon="plus" label="New task" onPress={() => setComposing(true)} />}
       >
-        <Text numberOfLines={1} style={[type.small, { color: palette.ink, fontFamily: fonts.monoBold }]}>
-          {task?.title || 'No task'}
-          {task ? (
-            <Text style={{ color: palette.muted, fontFamily: fonts.mono }}>
-              {` · ${task.workspace ? folderName(task.workspace) : openFolder ? folderName(openFolder) : 'no folder'}`}
-            </Text>
-          ) : null}
-        </Text>
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>
+      <PaneCard>
       {taskId ? (
         <Conversation
           key={`${computer.id}:${taskId}`}
@@ -121,6 +115,7 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
           <Button label="Start a task" onPress={() => setComposing(true)} />
         </View>
       )}
+      </PaneCard>
       <Drawer
         open={drawer}
         onClose={() => setDrawer(false)}
@@ -178,17 +173,12 @@ function Drawer({
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const reduced = useReducedMotion();
   const panel = Math.min(360, width * 0.86);
-  const [slide] = useState(() => new Animated.Value(open ? 0 : -panel));
   const [query, setQuery] = useState('');
   const [acting, setActing] = useState<string | null>(null);
   const [renaming, setRenaming] = useState('');
   const [note, setNote] = useState('');
 
-  useEffect(() => {
-    Animated.timing(slide, { toValue: open ? 0 : -panel, duration: reduced ? 0 : 200, useNativeDriver: true }).start();
-  }, [open, panel, reduced, slide]);
   // Closing forgets a half-made edit.
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
@@ -225,18 +215,20 @@ function Drawer({
   };
 
   return (
-    <Modal visible={open} transparent animationType="none" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close tasks" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]} />
-      <Animated.View
-        style={[
-          styles.drawer,
-          { width: panel, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.line, transform: [{ translateX: slide }] },
-        ]}
-      >
+    <Sheet
+      open={open}
+      onClose={onClose}
+      closeLabel="Close tasks"
+      edge="left"
+      panel={panel}
+      style={[styles.drawer, { width: panel, paddingTop: insets.top + 12, backgroundColor: palette.ground, borderColor: palette.line }]}
+    >
+      <>
+        <DrawerHead onNavigate={onClose} />
         <View style={styles.drawerHead}>
           <Text style={[type.title, { color: palette.ink }]}>Tasks</Text>
-          <Pressable accessibilityRole="button" onPress={onNew} style={[styles.newButton, { borderColor: palette.accent }]}>
-            <Text style={[type.chip, { color: palette.accent }]}>+ NEW</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="New task" onPress={onNew} style={[styles.newButton, { backgroundColor: palette.accent }]}>
+            <Text style={[type.chip, { color: palette.ground }]}>+ NEW</Text>
           </Pressable>
         </View>
         <TextInput
@@ -303,8 +295,9 @@ function Drawer({
           ))}
           {!sections.length ? <Text style={[type.small, { color: palette.muted }]}>{query ? 'No task matches.' : 'No tasks yet.'}</Text> : null}
         </KeyboardScroll>
-      </Animated.View>
-    </Modal>
+        <DrawerFoot onNavigate={onClose} />
+      </>
+    </Sheet>
   );
 }
 
@@ -364,9 +357,8 @@ function NewTask({
   };
 
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]} />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
+    <Sheet open={open} onClose={onClose} style={[styles.sheet, { paddingBottom: insets.bottom + 16, backgroundColor: palette.ground, borderColor: palette.line }]}>
+      <>
         <Text style={[type.title, { color: palette.ink }]}>New task</Text>
         <TextInput
           value={title}
@@ -418,8 +410,8 @@ function NewTask({
         )}
         {note ? <Text style={[type.meta, { color: palette.proof }]}>{note}</Text> : null}
         <Button label="Create task" busy={busy} onPress={create} />
-      </View>
-    </Modal>
+      </>
+    </Sheet>
   );
 }
 
@@ -427,18 +419,18 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', padding: 24 },
-  drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 2, paddingHorizontal: 14, gap: 12 },
+  drawer: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRightWidth: 1, borderTopRightRadius: radius.card, borderBottomRightRadius: radius.card, paddingHorizontal: 18, gap: 12 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  newButton: { borderWidth: 1, minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' },
-  search: { borderWidth: 1, minHeight: 44, paddingHorizontal: 12, fontFamily: fonts.mono, fontSize: 14 },
+  newButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, justifyContent: 'center' },
+  search: { borderWidth: 1, minHeight: 44, paddingHorizontal: 16, borderRadius: radius.pill, fontFamily: fonts.mono, fontSize: 14 },
   list: { gap: 16, paddingBottom: 24 },
   section: { gap: 4 },
-  task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 10, borderWidth: 1 },
-  dot: { width: 8, height: 8, borderWidth: 1 },
-  actions: { borderWidth: 1, padding: 10, gap: 8, marginTop: 4 },
+  task: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 12, borderWidth: 1, borderRadius: radius.field },
+  dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1 },
+  actions: { borderWidth: 1, borderRadius: radius.plate, padding: 10, gap: 8, marginTop: 4 },
   actionRow: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, borderWidth: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 2, padding: 18, gap: 12 },
+  action: { flex: 1, borderWidth: 1, borderRadius: radius.pill, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, padding: 18, gap: 12 },
   agents: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  agent: { borderWidth: 1, minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
+  agent: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, paddingHorizontal: 14, justifyContent: 'center' },
 });

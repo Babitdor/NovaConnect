@@ -23,7 +23,7 @@ import { parsePairingLink, parseRelayParams } from '../lib/pairing';
 import type { PairingLink } from '../lib/pairing';
 import { pairOverRelay } from '../lib/relay';
 import { useSession } from '../lib/session';
-import { fonts, type, usePalette } from '../lib/theme';
+import { fonts, type, usePalette, radius } from '../lib/theme';
 
 /**
  * Pair by scanning the QR code `/remote start mobile` prints (or NovaDesk
@@ -229,6 +229,6 @@ const styles = StyleSheet.create({
   bl: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
   br: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
   caption: { textAlign: 'center', marginTop: 10 },
-  input: { borderWidth: 1, padding: 12, fontFamily: fonts.mono, fontSize: 14, minHeight: 44 },
+  input: { borderWidth: 1, borderRadius: radius.field, padding: 14, fontFamily: fonts.mono, fontSize: 14, minHeight: 44 },
   code: { fontFamily: fonts.monoBold, fontSize: 40, lineHeight: 48, letterSpacing: 4, textAlign: 'center' },
 });

@@ -11,15 +11,17 @@ import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Command } from '../../lib/api';
 import { matchCommands } from '../../lib/items';
-import { fonts, type, usePalette } from '../../lib/theme';
+import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
 import { Icon } from '../Icon';
 import { IconButton } from '../ui';
+import { Sheet } from '../Sheet';
+import { Pressable } from '../Press';
 
 export type Attachment = { uri: string; base64: string };
 export type SendMode = 'send' | 'steer' | 'queue';
@@ -150,7 +152,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const sendLabel = busy ? '…' : mode === 'steer' ? 'Steer' : mode === 'queue' ? 'Queue' : 'Send';
 
   return (
-    <View style={[styles.wrap, { borderColor: palette.line, paddingBottom: 8, backgroundColor: palette.ground }]}>
+    <View style={[styles.wrap, { paddingBottom: 8 }]}>
       {suggestions.length ? (
         <View style={[styles.suggestions, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {suggestions.map((command) => (
@@ -273,14 +275,15 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           </Pressable>
         </View>
       ) : (
-        <View style={styles.row}>
+        <View style={[styles.row, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {code ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Attach a photo"
               accessibilityState={{ expanded: menu }}
               onPress={() => setMenu((value) => !value)}
-              style={[styles.icon, { borderColor: palette.line }]}
+              pressScale={0.9}
+              style={[styles.icon, { backgroundColor: palette.raised }]}
             >
               <Icon name="paperclip" size={20} color={palette.accent} />
             </Pressable>
@@ -292,10 +295,10 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
             placeholderTextColor={palette.muted}
             multiline
             accessibilityLabel="Message"
-            style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
+            style={[styles.input, { color: palette.ink }]}
           />
           {(code || bot) && !canSend ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} style={[styles.icon, { borderColor: palette.line }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" onPress={toggleRecording} pressScale={0.9} style={[styles.icon, { backgroundColor: palette.raised }]}>
               <Icon name="mic" size={20} color={palette.accent} />
             </Pressable>
           ) : (
@@ -307,7 +310,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               onPress={() => submit()}
               style={({ pressed }) => [
                 styles.sendIcon,
-                canSend || busy ? { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 } : { borderWidth: 1, borderColor: palette.line },
+                canSend || busy ? { backgroundColor: palette.accent, opacity: pressed ? 0.85 : 1 } : { backgroundColor: palette.raised },
               ]}
             >
               {busy ? <ActivityIndicator color={palette.ground} /> : <Icon name="arrow-up" size={22} color={canSend ? palette.ground : palette.muted} />}
@@ -335,9 +338,8 @@ function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; 
     onClose();
   };
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
-      <Pressable accessibilityLabel="Close" onPress={close} style={[StyleSheet.absoluteFill, styles.scrim]} />
-      <View style={[styles.palette, { paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.accent }]}>
+    <Sheet open={open} onClose={close} style={[styles.palette, { paddingBottom: insets.bottom + 12, backgroundColor: palette.ground, borderColor: palette.accent }]}>
+      <>
         <Text style={[type.title, { color: palette.ink }]}>Commands</Text>
         <TextInput
           value={query}
@@ -369,8 +371,8 @@ function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; 
             </Pressable>
           )}
         />
-      </View>
-    </Modal>
+      </>
+    </Sheet>
   );
 }
 
@@ -384,33 +386,32 @@ function MenuButton({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 const styles = StyleSheet.create({
-  wrap: { borderTopWidth: 2, paddingHorizontal: 12, paddingTop: 8, gap: 8 },
+  wrap: { paddingHorizontal: 12, paddingTop: 8, gap: 8 },
   grow: { flex: 1 },
-  row: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
-  suggestions: { borderWidth: 1 },
+  row: { flexDirection: 'row', gap: 6, alignItems: 'flex-end', borderWidth: 1, borderRadius: 30, padding: 6 },
+  suggestions: { borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden' },
   suggestion: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },
   chips: { gap: 8 },
-  chip: { borderWidth: 1, minHeight: 32, paddingHorizontal: 10, justifyContent: 'center' },
+  chip: { borderWidth: 1, borderRadius: radius.pill, minHeight: 34, paddingHorizontal: 14, justifyContent: 'center' },
   runRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  clock: { borderWidth: 1, minHeight: 36, paddingHorizontal: 8, textAlignVertical: 'center', lineHeight: 34 },
+  clock: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, paddingHorizontal: 12, textAlignVertical: 'center', lineHeight: 34, overflow: 'hidden' },
   segment: { flexDirection: 'row', gap: 6, flex: 1 },
-  segmentButton: { borderWidth: 1, minHeight: 36, paddingHorizontal: 12, justifyContent: 'center' },
-  stop: { borderWidth: 1, minHeight: 36, minWidth: 64, paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  segmentButton: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, paddingHorizontal: 14, justifyContent: 'center' },
+  stop: { borderWidth: 1, borderRadius: radius.pill, minHeight: 36, minWidth: 64, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   attachments: { flexDirection: 'row', gap: 8 },
-  attachment: { width: 56, height: 56, borderWidth: 1, overflow: 'hidden' },
-  remove: { position: 'absolute', top: 0, right: 0, width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
-  menu: { borderWidth: 1 },
+  attachment: { width: 56, height: 56, borderWidth: 1, borderRadius: radius.field, overflow: 'hidden' },
+  remove: { position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  menu: { borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden' },
   menuButton: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   note: { paddingHorizontal: 2 },
-  recording: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 48, paddingHorizontal: 12 },
-  dot: { width: 10, height: 10 },
+  recording: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 30, minHeight: 56, paddingHorizontal: 12 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   small: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
-  icon: { width: 44, height: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
-  sendIcon: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, paddingHorizontal: 8, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 15, minHeight: 44, maxHeight: 160 },
+  sendIcon: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  scrim: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-  palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 2, paddingHorizontal: 16, paddingTop: 14, gap: 10 },
+  palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 18, paddingTop: 6, gap: 10 },
   search: { flex: 0 },
   paletteRow: { borderBottomWidth: 1, minHeight: 52, paddingVertical: 8, justifyContent: 'center', gap: 2 },
 });

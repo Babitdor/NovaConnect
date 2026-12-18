@@ -3,13 +3,14 @@ import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, 
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../Icon';
 import { MIN_SPEECH_MS, startVad, stepVad } from '../../lib/vad';
 import type { Vad } from '../../lib/vad';
 import { fonts, type, usePalette } from '../../lib/theme';
+import { Pressable } from '../Press';
 
 const METER_MS = 100;
 
@@ -212,8 +213,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'space-between' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   ring: { width: 132, height: 132, borderRadius: 66, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
-  meter: { width: 160, height: 6, borderWidth: 1, marginTop: 14, justifyContent: 'center' },
+  meter: { width: 160, height: 6, borderRadius: 3, borderWidth: 1, marginTop: 14, justifyContent: 'center' },
   meterFill: { height: 4 },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
-  button: { minWidth: 128, minHeight: 76, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20 },
+  button: { minWidth: 128, minHeight: 76, borderRadius: 38, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20 },
 });

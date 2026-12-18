@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing } from 'react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 
 /**
- * One motion verb (DESIGN.md): strike and settle. A thing presses down fast,
- * rebounds once, a little, and is still. Big things press slower than small
- * ones; nothing floats; under reduced motion nothing moves at all.
+ * One motion verb (DESIGN.md): strike and settle, now on iOS-style springs. A
+ * thing lands, rebounds once, a little, and is still. Big things settle slower
+ * than small ones; under reduced motion nothing moves at all.
  */
 export type StrikeSize = 'plate' | 'row' | 'chip';
 
-const PRESS_MS: Record<StrikeSize, number> = { plate: 600, row: 400, chip: 320 };
+// Damping ratio ~0.75: one tiny rebound. Bigger things are softer.
+const SPRINGS: Record<StrikeSize, { stiffness: number; damping: number }> = {
+  plate: { stiffness: 170, damping: 20 },
+  row: { stiffness: 240, damping: 23 },
+  chip: { stiffness: 340, damping: 27 },
+};
 const STAGGER_MS = 50;
-// The page's strike curve, cubic-bezier(.7, 0, .84, 0): a press that accelerates in.
-const PRESS = Easing.bezier(0.7, 0, 0.84, 0);
+/** The standard spring for things that follow a finger or a tap: quick, no bounce. */
+export const SETTLE = { stiffness: 320, damping: 32, mass: 1, useNativeDriver: true } as const;
+/** Sheets and indicators slide without overshoot: a gap must never open behind them. */
+export const SLIDE = { ...SETTLE, overshootClamping: true } as const;
 
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -44,22 +51,17 @@ export function useStrike(size: StrikeSize, index = 0, enabled = true) {
     }
     const animation = Animated.sequence([
       Animated.delay(Math.min(index, 12) * STAGGER_MS),
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: PRESS_MS[size],
-        easing: PRESS,
-        useNativeDriver: true,
-      }),
+      Animated.spring(progress, { toValue: 1, ...SPRINGS[size], mass: 1, useNativeDriver: true }),
     ]);
     animation.start();
     return () => animation.stop();
   }, [strikes, reduced, progress, size, index]);
 
   return {
-    opacity: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 1, 1] }),
+    opacity: progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
     transform: [
-      { translateY: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [-6, 1, 0] }) },
-      { scale: progress.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1.01, 1, 1] }) },
+      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [size === 'chip' ? 8 : 16, 0] }) },
+      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
     ],
   };
 }

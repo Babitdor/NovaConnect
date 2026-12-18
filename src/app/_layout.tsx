@@ -42,9 +42,9 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="pair" options={{ title: 'Pair' }} />
+        <Stack.Screen name="pair" options={{ title: 'Pair', animation: 'ios_from_right' }} />
         <Stack.Screen name="home" options={{ headerShown: false }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings" options={{ title: 'Settings', animation: 'ios_from_right' }} />
       </Stack>
     </>
   );

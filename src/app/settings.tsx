@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button, Chip, DieHeader, LiveDot, Plate, Rule } from '../components/ui';
 import { initialize } from '../lib/api';
@@ -9,9 +9,10 @@ import type { Computer } from '../lib/api';
 import { b64d, b64e, publicKey, sha256hex } from '../lib/crypto';
 import { usePresence } from '../lib/presence';
 import { useSession } from '../lib/session';
-import { THEMES, type, useTheme } from '../lib/theme';
+import { THEMES, type, useTheme, radius } from '../lib/theme';
 import type { Appearance } from '../lib/theme';
 import { usePoll } from '../lib/usePoll';
+import { Pressable } from '../components/Press';
 
 const CHOICES: { value: Appearance; label: string; caption: string }[] = [
   { value: 'system', label: 'System', caption: 'Phosphor, dark or light with the phone' },
@@ -231,11 +232,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   gap: { gap: 10 },
   themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  theme: { width: '47%', flexGrow: 1, padding: 8, gap: 4 },
-  swatch: { height: 64, padding: 8, justifyContent: 'space-between', overflow: 'hidden' },
+  theme: { width: '47%', flexGrow: 1, padding: 8, gap: 4, borderRadius: radius.plate },
+  swatch: { height: 64, padding: 8, justifyContent: 'space-between', overflow: 'hidden', borderRadius: radius.field },
   half: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '50%' },
   lights: { flexDirection: 'row', gap: 4 },
-  light: { width: 14, height: 6 },
+  light: { width: 14, height: 6, borderRadius: 3 },
   fact: { gap: 6 },
   version: { textAlign: 'center' },
 });

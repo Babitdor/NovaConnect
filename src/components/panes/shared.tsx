@@ -1,16 +1,22 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Computer } from '../../lib/api';
 import { usePresence } from '../../lib/presence';
 import { useSession } from '../../lib/session';
 import { getItem, setItem } from '../../lib/storage';
-import { type, usePalette } from '../../lib/theme';
+import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { Icon } from '../Icon';
-import { Button, LiveDot } from '../ui';
+import { Button, IconButton, LiveDot } from '../ui';
+import { Pressable } from '../Press';
+
+export type TabId = 'code' | 'desk' | 'bots';
+
+/** What a drawer needs from the home screen: a way to switch tab, and whether NovaBots exists. */
+export const TabsContext = createContext<{ go: (tab: TabId) => void; bots: boolean }>({ go: () => {}, bots: false });
 
 /** Which saved computer a tab shows, remembered per tab. */
 export function useTabComputer(tab: 'code' | 'desk' | 'bots', computers: Computer[]) {
@@ -55,7 +61,7 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
         accessibilityLabel={`${computer.name}, ${label}${computers.length > 1 ? '. Switch computer' : ''}`}
         disabled={computers.length < 2}
         onPress={() => setOpen((value) => !value)}
-        style={styles.chip}
+        style={[styles.chip, { backgroundColor: palette.raised }]}
       >
         <LiveDot state={online == null ? 'idle' : online ? 'live' : 'fault'} />
         <Text numberOfLines={1} style={[type.meta, styles.name, { color: palette.ink }]}>
@@ -87,18 +93,85 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
 }
 
 /**
- * The bar every tab opens with, so they all read the same: a leading control, the
- * title and computer in the middle, the actions at the thumb's end. It owns the top
- * inset, since the screen has no header of its own.
+ * The bar every tab opens with: a round control at the left, the actions at the
+ * thumb's end, and under them the page title in serif with the computer chip. It
+ * owns the top inset, since the screen has no header of its own.
  */
-export function PaneBar({ leading, actions, children }: { leading?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function PaneBar({ leading, actions, title, children }: { leading?: ReactNode; actions?: ReactNode; title?: string; children?: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const palette = usePalette();
+  return (
+    <View style={[styles.bar, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.row}>
+        {leading}
+        <View style={styles.actions}>{actions}</View>
+      </View>
+      {title ? (
+        <Text numberOfLines={1} accessibilityRole="header" style={[styles.pageTitle, { color: palette.ink }]}>
+          {title}
+        </Text>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+/** The content card: curved at the top, a step lighter than the ground, edged by a hairline. */
+export function PaneCard({ children }: { children: ReactNode }) {
+  const palette = usePalette();
+  return <View style={[styles.card, { backgroundColor: palette.raised, borderColor: palette.line }]}>{children}</View>;
+}
+
+/** The drawer's head: the wordmark, and NovaBots as the first entry when a NovaDesk is paired. */
+export function DrawerHead({ onNavigate }: { onNavigate: () => void }) {
+  const palette = usePalette();
+  const { go, bots } = useContext(TabsContext);
+  return (
+    <View style={styles.head}>
+      <Text style={[type.headline, { color: palette.ink }]}>NovaConnect</Text>
+      {bots ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="NovaBots"
+          onPress={() => {
+            onNavigate();
+            go('bots');
+          }}
+          style={styles.entry}
+        >
+          <Image source={require('../../../assets/emblem.png')} style={styles.emblem} accessibilityIgnoresInvertColors />
+          <Text style={[type.body, { color: palette.ink }]}>NovaBots</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** The drawer's foot, as in the reference: a settings circle and a wide pill beside it. */
+export function DrawerFoot({ onNavigate }: { onNavigate: () => void }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.bar, { paddingTop: insets.top + 6, borderColor: palette.line, backgroundColor: palette.ground }]}>
-      {leading}
-      <View style={styles.title}>{children}</View>
-      {actions ? <View style={styles.actions}>{actions}</View> : null}
+    <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <IconButton
+        icon="settings"
+        label="Settings"
+        onPress={() => {
+          onNavigate();
+          router.push('/settings');
+        }}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Pair a computer"
+        onPress={() => {
+          onNavigate();
+          router.push('/pair');
+        }}
+        style={[styles.pill, { backgroundColor: palette.raised }]}
+      >
+        <Text style={[type.body, { color: palette.muted }]}>Pair a computer</Text>
+      </Pressable>
     </View>
   );
 }
@@ -106,8 +179,12 @@ export function PaneBar({ leading, actions, children }: { leading?: ReactNode; a
 /** A tab with no computer of its kind yet. */
 export function EmptyPane({ title, body }: { title: string; body: string }) {
   const palette = usePalette();
+  const insets = useSafeAreaInsets();
   return (
     <View style={styles.empty}>
+      <View style={[styles.corner, { top: insets.top + 8 }]}>
+        <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} />
+      </View>
       <Text style={[type.headline, { color: palette.accent, textAlign: 'center' }]}>{title}</Text>
       <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>{body}</Text>
       <Button label="Pair a computer" onPress={() => router.push('/pair')} />
@@ -116,12 +193,20 @@ export function EmptyPane({ title, body }: { title: string; body: string }) {
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6, borderBottomWidth: 1, zIndex: 10 },
-  title: { flex: 1, minWidth: 0 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingHorizontal: 4 },
+  bar: { paddingHorizontal: 14, paddingBottom: 12, gap: 6, zIndex: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pageTitle: { fontFamily: fonts.display, fontSize: 36, lineHeight: 42, letterSpacing: -0.6, paddingLeft: 2 },
+  card: { flex: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, borderWidth: 1, borderBottomWidth: 0, overflow: 'hidden' },
+  chip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingHorizontal: 12, borderRadius: radius.pill },
   name: { maxWidth: 160 },
-  menu: { position: 'absolute', top: 36, left: 0, minWidth: 200, borderWidth: 1, zIndex: 20 },
-  option: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  menu: { position: 'absolute', top: 38, left: 0, minWidth: 200, borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden', zIndex: 20 },
+  option: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  head: { gap: 14, paddingBottom: 6 },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
+  emblem: { width: 32, height: 32, borderRadius: 16 },
+  foot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 10 },
+  pill: { flex: 1, minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 18, justifyContent: 'center' },
   empty: { flex: 1, justifyContent: 'center', gap: 16, padding: 28 },
+  corner: { position: 'absolute', right: 14 },
 });

@@ -1,17 +1,18 @@
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { useStrike } from '../lib/motion';
 import type { StrikeSize } from '../lib/motion';
-import { type, usePalette } from '../lib/theme';
+import { radius, type, usePalette } from '../lib/theme';
+import { Pressable } from './Press';
 
 /**
- * The phosphor building blocks. Radius 0 everywhere; depth is rule weight
- * (1px hairlines, 2px plate edges), never blur or shadow.
+ * The phosphor building blocks in the rounded layout: pills and circles on
+ * phosphor ground. Depth is a hairline or a raised tint, never blur or shadow.
  */
 
 export function Plate({
@@ -112,7 +113,7 @@ export function Button({
         primary
           ? { backgroundColor: palette.accent }
           : { borderWidth: 1, borderColor: kind === 'danger' && !off ? palette.proof : palette.line },
-        { opacity: pressed ? 0.8 : 1, transform: [{ translateY: pressed ? 1 : 0 }] },
+        { opacity: pressed ? 0.85 : 1 },
       ]}
     >
       {busy ? (
@@ -179,6 +180,7 @@ export function IconButton({
       accessibilityState={{ disabled, ...(selected === undefined ? {} : { checked: selected }) }}
       disabled={disabled}
       hitSlop={4}
+      pressScale={0.9}
       onPress={() => {
         Haptics.selectionAsync().catch(() => {});
         onPress();
@@ -187,9 +189,9 @@ export function IconButton({
         styles.iconButton,
         {
           borderColor: selected ? palette.accent : tone === 'proof' ? palette.proof : palette.line,
-          borderWidth: bordered || selected ? 1 : 0,
-          backgroundColor: selected ? palette.accent : 'transparent',
-          opacity: pressed ? 0.7 : 1,
+          borderWidth: selected || tone === 'proof' ? 1 : 0,
+          backgroundColor: selected ? palette.accent : bordered ? palette.raised : 'transparent',
+          opacity: pressed ? 0.8 : 1,
         },
       ]}
     >
@@ -205,12 +207,12 @@ export function Rule() {
 }
 
 const styles = StyleSheet.create({
-  plate: { borderWidth: 2, padding: 18, gap: 12 },
+  plate: { borderWidth: 1, borderRadius: radius.plate, padding: 18, gap: 12 },
   die: { gap: 2 },
-  chip: { alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1 },
-  dot: { width: 8, height: 8 },
-  button: { minHeight: 44, minWidth: 44, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  iconDot: { position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderWidth: 1.5 },
+  chip: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 2 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  button: { minHeight: 44, minWidth: 44, paddingHorizontal: 20, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  iconDot: { position: 'absolute', top: 7, right: 7, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
 });
