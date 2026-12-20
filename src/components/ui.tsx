@@ -1,6 +1,6 @@
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/haptics';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Switch, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Icon } from './Icon';
@@ -201,6 +201,73 @@ export function IconButton({
   );
 }
 
+/** A setting that is on or off: its name, what it does, and the switch. */
+export function SwitchRow({ label, caption, value, disabled = false, onChange }: { label: string; caption?: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+  const palette = usePalette();
+  return (
+    <View style={styles.switchRow}>
+      <View style={styles.grow}>
+        <Text style={[type.small, { color: palette.ink }]}>{label}</Text>
+        {caption ? <Text style={[type.meta, { color: palette.muted }]}>{caption}</Text> : null}
+      </View>
+      <Switch
+        accessibilityLabel={label}
+        accessibilityHint={caption}
+        value={value}
+        disabled={disabled}
+        onValueChange={(next) => {
+          Haptics.selectionAsync().catch(() => {});
+          onChange(next);
+        }}
+        trackColor={{ true: palette.accent, false: palette.line }}
+        thumbColor={palette.ink}
+        style={{ opacity: disabled ? 0.5 : 1 }}
+      />
+    </View>
+  );
+}
+
+/** One choice of several, as pills that wrap. */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  options: readonly { id: T; label: string; detail?: string }[];
+  value: T;
+  disabled?: boolean;
+  onChange: (value: T) => void;
+}) {
+  const palette = usePalette();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.choices, { opacity: disabled ? 0.5 : 1 }]}>
+      {options.map((option) => {
+        const on = option.id === value;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityLabel={option.detail ? `${option.label}: ${option.detail}` : option.label}
+            accessibilityState={{ checked: on, disabled }}
+            disabled={disabled}
+            onPress={() => {
+              if (on) return;
+              Haptics.selectionAsync().catch(() => {});
+              onChange(option.id);
+            }}
+            style={[styles.choice, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
+          >
+            <Text style={[type.small, { color: on ? palette.ground : palette.ink }]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Rule() {
   const palette = usePalette();
   return <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: palette.line }} />;
@@ -214,5 +281,9 @@ const styles = StyleSheet.create({
   button: { minHeight: 44, minWidth: 44, paddingHorizontal: 20, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   iconDot: { position: 'absolute', top: 7, right: 7, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
+  grow: { flex: 1 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: { minHeight: 44, paddingHorizontal: 16, borderWidth: 1, borderRadius: radius.pill, justifyContent: 'center' },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
 });

@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated } from 'react-native';
 
 import { motionTokens, springOf } from './motionTokens';
 import type { MotionToken } from './motionTokens';
+import { usePref } from './prefs';
 
 /**
  * Material 3 Expressive motion (DESIGN.md): spatial springs move things and may
@@ -48,7 +49,8 @@ const subscribe = (listener: () => void) => {
 };
 
 export function useReducedMotion(): boolean {
-  return useSyncExternalStore(subscribe, () => reducedNow);
+  const still = usePref('still'); // this app's own setting
+  return useSyncExternalStore(subscribe, () => reducedNow) || still;
 }
 
 /**

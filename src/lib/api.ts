@@ -1,4 +1,5 @@
 import { getIdentity } from './identity';
+import { drawable } from './modes';
 import { connectionFor, RelayRefused } from './relay';
 
 /**
@@ -290,6 +291,12 @@ export const createAgentTask = (p: Computer, title: string, agent?: string, fold
     ...(agent ? { agent } : {}),
     ...(folder ? { folder } : {}),
   });
+
+// A session's modes (Plan, Lite, Code Mode …). A computer too old to have them refuses the call.
+const modesOf = (r: { modes?: unknown }) => drawable(r?.modes);
+export const readModes = (p: Computer, taskId: string) => callTool<{ modes: unknown }>(p, 'read_modes', { taskId }).then(modesOf);
+export const setMode = (p: Computer, taskId: string, id: string, value: boolean | string) =>
+  callTool<{ modes: unknown }>(p, 'set_mode', { taskId, id, value }).then(modesOf);
 
 // NovaCode's background tasks: commands sent to the background with Ctrl+B, or started by the agent.
 export type Job = { id: string; command: string; status: string; exitCode: number | null; runtime: number; byAgent?: boolean };

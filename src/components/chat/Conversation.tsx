@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -21,7 +21,9 @@ import { rowsOf } from '../../lib/items';
 import type { Row } from '../../lib/items';
 import { fonts, type, usePalette, useTheme, radius } from '../../lib/theme';
 import { useConversation } from '../../lib/useConversation';
+import { usePref } from '../../lib/prefs';
 import { useElapsed } from '../../lib/useElapsed';
+import { useModes } from '../../lib/useModes';
 import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { Markdown } from '../Markdown';
 import { ActivityStrip } from './Activity';
@@ -29,6 +31,7 @@ import { Icon } from '../Icon';
 import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
+import { ModesSheet } from './Modes';
 import { ItemRow, ToolGroup } from './ItemRow';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
@@ -64,6 +67,10 @@ export function Conversation({
   const { items, running, approvals, startedAt, loaded, error, refresh } = conversation;
   const elapsed = useElapsed(running ? startedAt : null);
   const { keepAwake } = useTheme();
+  const modes = useModes(computer, taskId, running);
+  const [modesOpen, setModesOpen] = useState(false);
+  const reasoning = usePref('reasoning');
+  const shortcuts = usePref('shortcuts');
 
   // The screen stays on through a running turn, if the reader wants that.
   useEffect(() => {
@@ -82,7 +89,8 @@ export function Conversation({
   const [jump, setJump] = useState(false);
   // A NovaDesk message waiting for its task to be given a folder.
   const [folderFor, setFolderFor] = useState<{ text: string; mode: SendMode } | null>(null);
-  const rows = useMemo(() => rowsOf(items), [items]);
+  const shown = useMemo(() => (reasoning ? items : items.filter((item) => item.kind !== 'thinking')), [items, reasoning]);
+  const rows = useMemo(() => rowsOf(shown), [shown]);
 
   // Follow new messages unless the reader scrolled up. Content that shrinks (a
   // card folding) or a list that changes height (an approval card) never counts
@@ -134,7 +142,7 @@ export function Conversation({
   // Items that arrive while the screen is open strike in; history is drawn still.
   // (Each task gets its own Conversation, keyed by the pane, so this starts over per task.)
   const [strikeFrom, setStrikeFrom] = useState<number | null>(null);
-  if (loaded && strikeFrom === null) setStrikeFrom(items.length);
+  if (loaded && strikeFrom === null) setStrikeFrom(shown.length);
 
   useEffect(() => {
     let live = true;
@@ -303,8 +311,16 @@ export function Conversation({
         keyboardOpen={keyboard > 0}
         onSend={deliver}
         onStop={stop}
-        shortcuts={host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
+        shortcuts={!shortcuts ? [] : host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
+        modes={modes.modes}
+        onModes={() => {
+          Haptics.selectionAsync().catch(() => {});
+          modes.clearError();
+          void modes.load();
+          setModesOpen(true);
+        }}
       />
+      <ModesSheet open={modesOpen} modes={modes.modes} changing={modes.changing} error={modes.error} onChange={modes.change} onClose={() => setModesOpen(false)} />
       <FolderSheet
         open={!!folderFor}
         projects={projects}

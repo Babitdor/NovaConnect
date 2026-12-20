@@ -6,7 +6,7 @@ import {
   useAudioRecorderState,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Command } from '../../lib/api';
 import { matchCommands } from '../../lib/items';
+import { activeModes } from '../../lib/modes';
+import type { Mode } from '../../lib/modes';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
 import { Icon } from '../Icon';
@@ -52,9 +54,12 @@ type Props = {
   onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; id: string }) => Promise<boolean>;
   onStop: () => void;
   shortcuts?: string[];
+  /** The session's modes; with none (a Bot, or an older computer) there is no pill. */
+  modes?: Mode[];
+  onModes?: () => void;
 };
 
-export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onStop, shortcuts = [] }: Props) {
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onStop, shortcuts = [], modes = [], onModes }: Props) {
   const palette = usePalette();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
@@ -67,6 +72,8 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
   const code = host === 'code';
   const bot = host === 'bot';
+  const lit = activeModes(modes);
+  const modesLabel = `Modes. ${lit.length ? `On: ${lit.map((m) => m.options?.find((o) => o.id === m.value)?.label ?? m.label).join(', ')}` : 'None on'}`;
   const canSend = !busy && (draft.trim().length > 0 || images.length > 0);
   const mode: SendMode = running && !bot ? (code ? 'steer' : deskMode) : 'send';
 
@@ -248,15 +255,35 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
                 }}
               />
             ) : null}
+            {!modes.length ? null : running ? (
+              <Round icon="sliders" label={modesLabel} onPress={() => onModes?.()} />
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel={modesLabel} onPress={onModes} style={[styles.pill, { backgroundColor: palette.raised }]}>
+                <Icon name="sliders" size={16} color={palette.ink} />
+                <Text style={[styles.pillText, { color: palette.ink }]}>Modes</Text>
+                {lit.length ? <Text style={[styles.pillText, { color: palette.accent }]}>{lit.length}</Text> : null}
+              </Pressable>
+            )}
             {running ? (
               <View
                 accessible
                 accessibilityLabel={`Working${elapsed ? ` for ${elapsed}` : ''}. ${bot ? 'Messages wait their turn' : code ? 'Messages steer Nova' : deskMode === 'queue' ? 'Messages queue' : 'Messages steer'}`}
                 style={[styles.pill, { backgroundColor: palette.raised }]}
               >
-                <Text style={[styles.pillText, { color: palette.ink }]}>Working</Text>
+                {/* Beside the modes button there is room for one of the two on a narrow phone. */}
+                {modes.length && elapsed ? null : <Text style={[styles.pillText, { color: palette.ink }]}>Working</Text>}
                 {elapsed ? <Text style={[styles.pillText, { color: palette.muted }]}>{elapsed}</Text> : null}
               </View>
+            ) : code && commands.length && modes.length ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`All ${commands.length} commands`}
+                onPress={() => setPaletteOpen(true)}
+                pressScale={0.9}
+                style={[styles.round, { backgroundColor: palette.raised }]}
+              >
+                <Text style={[styles.slash, { color: palette.ink }]}>/</Text>
+              </Pressable>
             ) : code && commands.length ? (
               <Pressable
                 accessibilityRole="button"
@@ -379,6 +406,7 @@ const styles = StyleSheet.create({
   tools: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: radius.pill },
+  slash: { fontFamily: fonts.monoMedium, fontSize: 18 },
   pillText: { fontFamily: fonts.mono, fontSize: 13 },
   suggestions: { borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden' },
   suggestion: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },

@@ -4,6 +4,7 @@ import { AndroidImportance } from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
 
 import { callTool, type Computer } from './api';
+import { getPref, prefsReady } from './prefs';
 
 /**
  * Notifications from the paired computers: a task or bot that needs you, or
@@ -20,10 +21,16 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: AppState.currentState !== 'active', shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 });
 
-/** Asks once, then tells every relay computer where to send notifications. */
+/** Asks once, then tells every relay computer where to send notifications, or to send none when they are off here. */
 export async function registerPush(computers: Computer[]): Promise<void> {
   const relayed = computers.filter((c) => c.kind === 'relay');
   if (!relayed.length) return;
+  await prefsReady;
+  if (!getPref('notifications')) {
+    // Said again at every start: a computer that was off when you turned them off hears it now.
+    await Promise.all(relayed.map(unregisterPush));
+    return;
+  }
   if (Platform.OS === 'android') {
     // What needs you is loud; a task finishing or failing is quieter, so you can mute one and keep the other.
     await Notifications.setNotificationChannelAsync('nova', {

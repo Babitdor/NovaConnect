@@ -1,17 +1,21 @@
 import Constants from 'expo-constants';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Button, Chip, DieHeader, LiveDot, Plate, Rule } from '../components/ui';
+import { Button, Chip, Choices, DieHeader, LiveDot, Plate, Rule, SwitchRow } from '../components/ui';
 import { initialize } from '../lib/api';
 import type { Computer } from '../lib/api';
 import { b64d, b64e, publicKey, sha256hex } from '../lib/crypto';
+import { registerPush } from '../lib/notify';
+import { setPref, usePref } from '../lib/prefs';
+import type { TextSize } from '../lib/prefsShape';
 import { usePresence } from '../lib/presence';
 import { useSession } from '../lib/session';
 import { THEMES, type, useTheme, radius } from '../lib/theme';
 import type { Appearance } from '../lib/theme';
 import { usePoll } from '../lib/usePoll';
+import { Markdown } from '../components/Markdown';
 import { Pressable } from '../components/Press';
 
 const CHOICES: { value: Appearance; label: string; caption: string }[] = [
@@ -19,10 +23,23 @@ const CHOICES: { value: Appearance; label: string; caption: string }[] = [
   ...Object.entries(THEMES).map(([value, theme]) => ({ value: value as Appearance, label: theme.label, caption: theme.caption })),
 ];
 
-/** Saved computers, the appearance, and what this app can and cannot do. */
+const SIZES: { id: TextSize; label: string }[] = [
+  { id: 'small', label: 'Small' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'large', label: 'Large' },
+  { id: 'larger', label: 'Larger' },
+];
+
+/** Saved computers, how the app looks and behaves, and what it can and cannot do. */
 export default function Settings() {
   const { palette, appearance, setAppearance, keepAwake, setKeepAwake } = useTheme();
   const { computers, computer, identity, select, forget } = useSession();
+  const textSize = usePref('textSize');
+  const reasoning = usePref('reasoning');
+  const shortcuts = usePref('shortcuts');
+  const notifications = usePref('notifications');
+  const haptics = usePref('haptics');
+  const still = usePref('still');
   const { reason } = useLocalSearchParams<{ reason?: string }>();
   const fingerprint = useMemo(() => {
     if (!identity) return '';
@@ -87,23 +104,51 @@ export default function Settings() {
           ))}
         </View>
         <Rule />
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={[type.small, { color: palette.ink }]}>Keep the screen on while Nova works</Text>
-            <Text style={[type.meta, { color: palette.muted }]}>So a long turn stays in view. The screen sleeps as usual once it ends.</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Keep the screen on while Nova works"
-            value={keepAwake}
-            onValueChange={setKeepAwake}
-            trackColor={{ true: palette.accent, false: palette.line }}
-            thumbColor={palette.ink}
-          />
-        </View>
+        <SwitchRow label="Reduce motion" caption="Screens and messages appear without sliding. The phone's own setting always counts too." value={still} onChange={(on) => setPref('still', on)} />
       </Plate>
 
-      <DieHeader die="04" title="Assay" caption="What this connection is, and is not." />
+      <DieHeader die="04" title="Chat" caption="Plan, Lite, Code Mode and the rest are in the Modes pill beside the message box." />
       <Plate index={2}>
+        <View style={styles.gap}>
+          <Text style={[type.small, { color: palette.ink }]}>Text size</Text>
+          <Choices label="Text size" options={SIZES} value={textSize} onChange={(size) => setPref('textSize', size)} />
+          <Markdown text="Messages and **code** like `npm test` are shown at this size." />
+        </View>
+        <Rule />
+        <SwitchRow label="Show reasoning" caption="The lines that open what Nova was thinking." value={reasoning} onChange={(on) => setPref('reasoning', on)} />
+        <Rule />
+        <SwitchRow label="Suggest commands" caption="The row of commands above an empty message box." value={shortcuts} onChange={(on) => setPref('shortcuts', on)} />
+        <Rule />
+        <SwitchRow
+          label="Keep the screen on while Nova works"
+          caption="So a long turn stays in view. The screen sleeps as usual once it ends."
+          value={keepAwake}
+          onChange={setKeepAwake}
+        />
+      </Plate>
+
+      <DieHeader die="05" title="This phone" />
+      <Plate index={3}>
+        {Platform.OS === 'web' ? null : (
+          <>
+            <SwitchRow
+              label="Notifications"
+              caption="When Nova needs you, and when a task finishes or fails. Sent by computers paired over the relay."
+              value={notifications}
+              onChange={(on) => {
+                setPref('notifications', on);
+                registerPush(computers).catch(() => {});
+              }}
+            />
+            <Button label="Sounds and permissions" kind="ghost" accessibilityLabel="Open this app's settings on the phone" onPress={() => Linking.openSettings().catch(() => {})} />
+            <Rule />
+          </>
+        )}
+        <SwitchRow label="Vibration" caption="A light tap under your finger for buttons and alerts." value={haptics} onChange={(on) => setPref('haptics', on)} />
+      </Plate>
+
+      <DieHeader die="06" title="Assay" caption="What this connection is, and is not." />
+      <Plate index={4}>
         <Fact chip="Relay" text="Through your NovaConnect relay, from any Wi-Fi or mobile data, with no VPN and no open ports on the computer." />
         <Fact chip="End to end" text="Messages are sealed on this phone and opened only on the computer (X25519, ChaCha20-Poly1305). The relay forwards them; it cannot read or keep them." />
         <Fact chip="Approvals" text="When Nova asks before running a tool, the request appears in the session. Approve or reject it from here." />

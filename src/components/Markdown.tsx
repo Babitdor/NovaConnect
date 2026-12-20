@@ -1,6 +1,8 @@
 import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { usePref } from '../lib/prefs';
+import { TEXT_SIZES } from '../lib/prefsShape';
 import { fonts, type, usePalette, radius } from '../lib/theme';
 
 /**
@@ -52,14 +54,18 @@ export function parseBlocks(source: string): Block[] {
   return blocks;
 }
 
-function Inline({ text, color }: { text: string; color: string }) {
+/** A text style at the reader's chosen size. */
+const sized = <T extends { fontSize: number; lineHeight: number }>(style: T, scale: number): T =>
+  scale === 1 ? style : { ...style, fontSize: style.fontSize * scale, lineHeight: style.lineHeight * scale };
+
+function Inline({ text, color, scale }: { text: string; color: string; scale: number }) {
   const palette = usePalette();
   return (
     <>
       {text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((bit, i) => {
         if (bit.startsWith('`') && bit.endsWith('`') && bit.length > 2) {
           return (
-            <Text key={i} style={[styles.inline, { color, backgroundColor: palette.ground }]}>
+            <Text key={i} style={[styles.inline, { color, backgroundColor: palette.ground, fontSize: 14 * scale }]}>
               {bit.slice(1, -1)}
             </Text>
           );
@@ -80,6 +86,9 @@ function Inline({ text, color }: { text: string; color: string }) {
 export function Markdown({ text, color }: { text?: string; color?: string }) {
   const palette = usePalette();
   const ink = color ?? palette.ink;
+  const scale = TEXT_SIZES[usePref('textSize')];
+  const body = sized(type.body, scale);
+  const code = sized(CODE, scale);
   return (
     <View style={styles.doc}>
       {parseBlocks(String(text ?? '')).map((block, i) => {
@@ -96,7 +105,7 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
                       key={n}
                       selectable
                       style={[
-                        styles.code,
+                        code,
                         {
                           color: line.startsWith('+') ? palette.live : line.startsWith('-') ? palette.proof : line.startsWith('@@') ? palette.accent : palette.muted,
                         },
@@ -106,7 +115,7 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
                     </Text>
                   ))
                 ) : (
-                  <Text selectable style={[styles.code, { color: palette.ink }]}>
+                  <Text selectable style={[code, { color: palette.ink }]}>
                     {block.text}
                   </Text>
                 )}
@@ -118,7 +127,7 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
                 key={i}
                 accessibilityRole="header"
                 style={[
-                  block.level <= 2 ? type.title : styles.h3,
+                  sized(block.level <= 2 ? type.title : H3, scale),
                   { color: block.level <= 2 ? palette.accent : ink },
                 ]}
               >
@@ -128,18 +137,18 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
           case 'item':
             return (
               <View key={i} style={[styles.item, { paddingLeft: block.depth * 14 }]}>
-                <Text style={[type.body, { color: palette.accent }]}>
+                <Text style={[body, { color: palette.accent }]}>
                   {/^\d/.test(block.marker) ? block.marker : '—'}
                 </Text>
-                <Text selectable style={[type.body, styles.flex, { color: ink }]}>
-                  <Inline text={block.text} color={ink} />
+                <Text selectable style={[body, styles.flex, { color: ink }]}>
+                  <Inline text={block.text} color={ink} scale={scale} />
                 </Text>
               </View>
             );
           default:
             return (
-              <Text key={i} selectable style={[type.body, { color: ink }]}>
-                <Inline text={block.text} color={ink} />
+              <Text key={i} selectable style={[body, { color: ink }]}>
+                <Inline text={block.text} color={ink} scale={scale} />
               </Text>
             );
         }
@@ -148,13 +157,14 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
   );
 }
 
+const H3 = { fontFamily: fonts.monoBold, fontSize: 15, lineHeight: 22 };
+const CODE = { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 };
+
 const styles = StyleSheet.create({
   doc: { gap: 8 },
-  h3: { fontFamily: fonts.monoBold, fontSize: 15, lineHeight: 22 },
-  inline: { fontFamily: fonts.mono, fontSize: 14 },
+  inline: { fontFamily: fonts.mono },
   pre: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1, padding: 10, gap: 4 },
   lang: { opacity: 0.9 },
-  code: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 },
   item: { flexDirection: 'row', gap: 8 },
   flex: { flex: 1 },
 });

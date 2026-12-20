@@ -1,6 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../../lib/haptics';
 import * as Linking from 'expo-linking';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
