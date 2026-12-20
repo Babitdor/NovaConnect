@@ -320,7 +320,7 @@ function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; 
           accessibilityLabel="Search commands"
           style={[styles.input, styles.search, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.panel }]}
         />
-        <FlatList
+        <FlatList showsVerticalScrollIndicator={false}
           data={shown}
           keyExtractor={(c) => c.command}
           keyboardShouldPersistTaps="handled"

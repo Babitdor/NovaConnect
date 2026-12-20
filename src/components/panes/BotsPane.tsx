@@ -374,7 +374,7 @@ function BotChat({
 
   return (
     <View style={[styles.fill, { paddingBottom: keyboard }]}>
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         ref={list}
         data={rows}
         keyExtractor={(row) => row.key}
@@ -465,7 +465,7 @@ function CardStrip({ card, bot, computer, act, onAnswer }: { card: Card; bot: Bo
     <View accessibilityRole="alert" style={[styles.card, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
       <Chip label={title} strike />
       {detail ? (
-        <ScrollView style={styles.cardText} nestedScrollEnabled>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.cardText} nestedScrollEnabled>
           <Markdown text={detail} />
         </ScrollView>
       ) : null}
@@ -511,7 +511,7 @@ function InterruptCard({ request, onReply }: { request: Interrupt; onReply: (rep
   return (
     <View accessibilityRole="alert" style={[styles.card, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
       <Chip label={question ? 'Question' : plan ? 'Review the plan' : 'Nova needs permission'} strike />
-      <ScrollView style={styles.cardText} nestedScrollEnabled>
+      <ScrollView showsVerticalScrollIndicator={false} style={styles.cardText} nestedScrollEnabled>
         <Markdown text={body} />
       </ScrollView>
       {question || plan ? (

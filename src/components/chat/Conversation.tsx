@@ -236,7 +236,7 @@ export function Conversation({
       ) : null}
       {host === 'code' ? <ActivityStrip computer={computer} taskId={taskId} items={items} jobs={jobs} /> : null}
       <View style={styles.fill}>
-        <FlatList
+        <FlatList showsVerticalScrollIndicator={false}
           ref={list}
           data={rows}
           keyExtractor={(row) => row.key}
@@ -276,7 +276,7 @@ export function Conversation({
       {approvals.map((approval) => (
         <View key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
           <Chip label={approval.title || 'Approval needed'} strike />
-          <ScrollView style={styles.approvalText} nestedScrollEnabled>
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.approvalText} nestedScrollEnabled>
             <Markdown text={approval.text || 'Nova wants to run a tool.'} />
           </ScrollView>
           <View style={styles.approvalActions}>
@@ -353,7 +353,7 @@ function FolderSheet({
         <Text style={[type.small, { color: palette.muted }]}>
           NovaDesk has no folder open. Pick where this task works; NovaDesk opens it and sends your message.
         </Text>
-        <ScrollView style={styles.folders}>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.folders}>
           {projects.length ? (
             projects.map((project) => (
               <Pressable

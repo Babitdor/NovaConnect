@@ -57,7 +57,7 @@ export default function Settings() {
   const version = Constants.expoConfig?.version ?? '';
 
   return (
-    <ScrollView style={{ backgroundColor: palette.ground }} contentContainerStyle={styles.content}>
+    <ScrollView showsVerticalScrollIndicator={false} style={{ backgroundColor: palette.ground }} contentContainerStyle={styles.content}>
       <DieHeader die="02" title="Computers" caption="Tap one to open it." />
       {reason ? (
         <Text accessibilityRole="alert" style={[type.small, { color: palette.proof }]}>

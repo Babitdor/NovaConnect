@@ -30,6 +30,8 @@ const KEY = 'novaconnect.tab';
 const PAD = 28;
 /** The lit tab's pill: a compact capsule centred in its cell. */
 const PILL = 76;
+const TAB = 56;
+const TOP = 8;
 
 /** A pane that settles in when its tab opens: a short rise on a spatial spring, a fade on an effects spring. */
 function Pane({ on, children }: { on: boolean; children: ReactNode }) {
@@ -118,7 +120,10 @@ export default function Home() {
     if (reduced) pill.setValue(to);
     else Animated.spring(pill, { toValue: to, ...INDICATOR }).start();
   }, [index, cell, pillWidth, reduced, pill]);
-  const nav = { go: choose, bots: desk.length > 0 };
+  // The bar floats on the pane's own surface, which runs on beneath it; the pane keeps this much clear.
+  const under = Math.max(insets.bottom, 10);
+  const bar = keyboard > 0 ? 0 : TOP + TAB + under;
+  const nav = { go: choose, bots: desk.length > 0, bar };
 
   return (
     <TabsContext.Provider value={nav}>
@@ -139,13 +144,13 @@ export default function Home() {
             <BotsPane computers={desk} />
           </Pane>
         ) : null}
-        {!computers.length ? <Text style={[type.small, styles.none, { color: palette.muted }]}>No computers paired yet.</Text> : null}
+        {!computers.length ? <Text style={[type.small, styles.none, { color: palette.muted, marginBottom: bar }]}>No computers paired yet.</Text> : null}
         {/* The keyboard takes the bar's place: the composer needs the room. */}
         {keyboard > 0 ? null : (
           <View
             accessibilityRole="tablist"
             onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-            style={[styles.tabbar, { paddingBottom: Math.max(insets.bottom, 10), backgroundColor: palette.ground }]}
+            style={[styles.tabbar, { paddingBottom: under }]}
           >
             {cell ? <Animated.View style={[styles.pill, { width: pillWidth, backgroundColor: palette.raised, transform: [{ translateX: pill }] }]} /> : null}
             {tabs.map(({ id, label, icon }) => {
@@ -176,8 +181,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: 'none' },
   // Icons only; the lit tab sits on a compact pill that springs between cells.
-  tabbar: { flexDirection: 'row', paddingHorizontal: PAD, paddingTop: 8 },
-  tab: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center' },
-  pill: { position: 'absolute', top: 8, left: 0, height: 56, borderRadius: radius.pill },
+  tabbar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', paddingHorizontal: PAD, paddingTop: TOP },
+  tab: { flex: 1, height: TAB, alignItems: 'center', justifyContent: 'center' },
+  pill: { position: 'absolute', top: TOP, left: 0, height: TAB, borderRadius: radius.pill },
   none: { textAlign: 'center', padding: 12 },
 });

@@ -15,8 +15,8 @@ import { Pressable } from '../Press';
 
 export type TabId = 'code' | 'desk' | 'bots';
 
-/** What a drawer needs from the home screen: a way to switch tab, and whether NovaBots exists. */
-export const TabsContext = createContext<{ go: (tab: TabId) => void; bots: boolean }>({ go: () => {}, bots: false });
+/** What a pane needs from the home screen: a way to switch tab, whether NovaBots exists, and the height the tab bar covers. */
+export const TabsContext = createContext<{ go: (tab: TabId) => void; bots: boolean; bar: number }>({ go: () => {}, bots: false, bar: 0 });
 
 /** Which saved computer a tab shows, remembered per tab. */
 export function useTabComputer(tab: 'code' | 'desk' | 'bots', computers: Computer[]) {
@@ -116,10 +116,15 @@ export function PaneBar({ leading, actions, title, children }: { leading?: React
   );
 }
 
-/** The content card: curved at the top, a step lighter than the ground, edged by a hairline. */
+/**
+ * The content card: curved at the top, a step lighter than the ground, with a faint
+ * edge along the curve only. It runs to the bottom of the screen, under the tab bar,
+ * so the two are one surface.
+ */
 export function PaneCard({ children }: { children: ReactNode }) {
   const palette = usePalette();
-  return <View style={[styles.card, { backgroundColor: palette.raised, borderColor: palette.line }]}>{children}</View>;
+  const { bar } = useContext(TabsContext);
+  return <View style={[styles.card, { paddingBottom: bar, backgroundColor: palette.raised, borderColor: palette.raised }]}>{children}</View>;
 }
 
 /** The drawer's head: the wordmark, and NovaBots as the first entry when a NovaDesk is paired. */
@@ -180,8 +185,9 @@ export function DrawerFoot({ onNavigate }: { onNavigate: () => void }) {
 export function EmptyPane({ title, body }: { title: string; body: string }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const { bar } = useContext(TabsContext);
   return (
-    <View style={styles.empty}>
+    <View style={[styles.empty, { paddingBottom: 28 + bar }]}>
       <View style={[styles.corner, { top: insets.top + 8 }]}>
         <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
@@ -197,7 +203,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pageTitle: { fontFamily: fonts.display, fontSize: 36, lineHeight: 42, letterSpacing: -0.6, paddingLeft: 2 },
-  card: { flex: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, borderWidth: 1, borderBottomWidth: 0, overflow: 'hidden' },
+  card: { flex: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, borderTopWidth: 1, overflow: 'hidden' },
   chip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingHorizontal: 12, borderRadius: radius.pill },
   name: { maxWidth: 160 },
   menu: { position: 'absolute', top: 38, left: 0, minWidth: 200, borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden', zIndex: 20 },

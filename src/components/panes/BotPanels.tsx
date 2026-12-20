@@ -411,7 +411,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   }
   if (open) {
     return (
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
         <View style={shared.titleRow}>
           <Text numberOfLines={1} style={[type.small, shared.grow, { color: palette.ink }]}>
             {open.name}
@@ -424,7 +424,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
     );
   }
   return (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <Text style={[type.chip, { color: palette.muted }]}>LIBRARY</Text>
       {libraryRows(files, closed).map(({ file, depth, label }) =>
         file.dir ? (

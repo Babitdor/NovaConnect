@@ -108,7 +108,7 @@ function ActivitySheet({
               <Text style={[type.title, styles.grow, { color: palette.ink }]}>Activity</Text>
               <Button label="Close" kind="ghost" onPress={close} />
             </View>
-            <ScrollView contentContainerStyle={styles.body}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
               <Section title="Subagents" count={activity.subagents.length} empty="No subagents in this session yet.">
                 {activity.subagents.map((item) => (
                   <SubagentRow key={item.id} item={item} />
@@ -234,7 +234,7 @@ function JobLogs({ computer, job, onBack, onChanged }: { computer: Computer; job
       <Text numberOfLines={3} selectable style={[type.small, { color: palette.ink, fontFamily: fonts.monoMedium }]}>
         {`$ ${shown.command}`}
       </Text>
-      <ScrollView
+      <ScrollView showsVerticalScrollIndicator={false}
         ref={scroll}
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
         style={[styles.logs, { borderColor: palette.line, backgroundColor: palette.screen }]}

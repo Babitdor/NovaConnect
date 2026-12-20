@@ -58,7 +58,7 @@ export const KeyboardScroll = forwardRef<Scroller, ScrollViewProps>(function Key
 
   return (
     <Reveal.Provider value={reveal}>
-      <ScrollView
+      <ScrollView showsVerticalScrollIndicator={false}
         ref={ref}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}

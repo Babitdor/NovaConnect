@@ -128,7 +128,7 @@ export function CodePane({ computers }: { computers: Computer[] }) {
         <>
           <DrawerHead onNavigate={() => setDrawer(false)} />
           <Text style={[type.chip, { color: palette.muted }]}>SESSIONS</Text>
-          <ScrollView contentContainerStyle={styles.list}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}>
             {groupSessions(sessions).map((group) => (
               <View key={group.label ?? ''} style={styles.group}>
                 {group.label ? (

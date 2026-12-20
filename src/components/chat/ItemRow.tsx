@@ -223,7 +223,7 @@ function Panel({ open, onClose, title, children }: { open: boolean; onClose: () 
         </Text>
         <View style={styles.close} />
       </View>
-      <ScrollView contentContainerStyle={styles.panelBody}>{children}</ScrollView>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.panelBody}>{children}</ScrollView>
     </Sheet>
   );
 }
