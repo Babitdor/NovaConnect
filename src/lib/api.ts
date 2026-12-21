@@ -29,6 +29,9 @@ export type Computer = LocalComputer | RelayComputer;
 /** A tool or plan decision Nova is waiting on. */
 export type Approval = { id: string; text?: string; title?: string; kind?: string };
 
+/** A question an agent waits on (NovaDesk's ask_user); `freeText` false allows only the options. */
+export type Question = { id: string; text: string; options: string[]; multiple?: boolean; freeText?: boolean };
+
 export type Task = {
   id: string;
   title?: string;
@@ -49,7 +52,12 @@ export type Task = {
   workspace?: string | null;
   /** NovaCode: approvals waiting in this session. */
   approvals?: number;
+  /** NovaCode under `nova rc`: the phone may end this session. */
+  closable?: boolean;
 };
+
+/** A folder approved in NovaCode, where `nova rc` can open a session. */
+export type LaunchFolder = { root: string; name: string; worktree: boolean };
 
 /** A folder NovaDesk has opened, offered to the phone for new work. */
 export type Project = { root: string; name: string };
@@ -73,6 +81,8 @@ export type Listing = {
   projects?: Project[];
   /** NovaCode: background tasks still running. */
   jobs?: number;
+  /** NovaCode under `nova rc`: where new sessions are opened (see launchOptions). */
+  launch?: string;
 };
 export type Transcript = {
   taskId: string;
@@ -81,6 +91,7 @@ export type Transcript = {
   nextOffset: number | null;
   messages: Message[];
   approvals?: Approval[];
+  questions?: Question[];
 };
 
 const TIMEOUT_MS = 10_000;
@@ -167,6 +178,8 @@ export const interruptTask = (p: Computer, taskId: string) =>
 
 export const respondApproval = (p: Computer, taskId: string, id: string, approve: boolean) =>
   callTool<unknown>(p, 'respond_approval', { taskId, id, approve });
+export const answerAsk = (p: Computer, taskId: string, id: string, answer: { selected?: number[]; text?: string; skip?: boolean }) =>
+  callTool<unknown>(p, 'answer_question', { taskId, id, ...answer });
 
 // -- NovaConnect v2: typed transcripts, images, uploads, commands ----------------------------
 
@@ -225,7 +238,7 @@ export async function readDetailed(p: Computer, taskId: string, offset: number) 
     messages.push(...(page.messages ?? []));
     next = page.nextOffset ?? null;
   } while (next != null);
-  return { messages, title: page.title as string | undefined, state: page.state as string | undefined, approvals: (page.approvals ?? []) as Approval[] };
+  return { messages, title: page.title as string | undefined, state: page.state as string | undefined, approvals: (page.approvals ?? []) as Approval[], questions: (page.questions ?? []) as Question[] };
 }
 
 export type Command = { command: string; description: string };
@@ -291,6 +304,13 @@ export const createAgentTask = (p: Computer, title: string, agent?: string, fold
     ...(agent ? { agent } : {}),
     ...(folder ? { folder } : {}),
   });
+
+// `nova rc`: sessions the phone opens and closes. `host` is the listing's `launch`.
+export const launchOptions = (p: Computer, host: string) =>
+  callTool<{ folders: LaunchFolder[] }>(p, 'launch_options', { host }).then((r) => r.folders ?? []);
+export const createSession = (p: Computer, host: string, title: string, folder: string, worktree: boolean) =>
+  callTool<{ taskId: string }>(p, 'create_task', { host, title, folder, worktree });
+export const closeSession = (p: Computer, taskId: string) => callTool<unknown>(p, 'close_task', { taskId });
 
 // A session's modes (Plan, Lite, Code Mode …). A computer too old to have them refuses the call.
 const modesOf = (r: { modes?: unknown }) => drawable(r?.modes);

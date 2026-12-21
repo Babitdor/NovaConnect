@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { capabilitiesOf, readChanges, readDetailed } from './api';
-import type { Approval, Computer } from './api';
+import type { Approval, Computer, Question } from './api';
 import { getIdentity } from './identity';
 import { emptyTranscript, fromMessage, merge } from './items';
 import type { Item, Transcript } from './items';
@@ -13,6 +13,8 @@ export type Conversation = {
   title?: string;
   running: boolean;
   approvals: Approval[];
+  /** Questions an agent waits on (NovaDesk); NovaCode puts its own in the transcript. */
+  questions: Question[];
   /** When the running turn began (ms), from the computer when it says, else when first seen. */
   startedAt: number | null;
   loaded: boolean;
@@ -37,11 +39,14 @@ export function useConversation(
   const [title, setTitle] = useState<string>();
   const [running, setRunning] = useState(false);
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [pushed, setPushed] = useState(false);
   const rev = useRef(0);
+  const raw = useRef<any[]>([]); // NovaDesk's messages as read; the phone drops some, so offsets count these
+  const wasRunning = useRef(false);
   const current = useRef(transcript);
   const busy = useRef<Promise<void> | null>(null);
   const again = useRef(false);
@@ -52,9 +57,12 @@ export function useConversation(
   useEffect(() => {
     keyRef.current = key;
     rev.current = 0;
+    raw.current = [];
+    wasRunning.current = false;
     current.current = emptyTranscript();
     setTranscript(current.current);
     setApprovals([]);
+    setQuestions([]);
     setStartedAt(null);
     setRunning(false);
     setTitle(undefined);
@@ -68,7 +76,7 @@ export function useConversation(
     try {
       const caps = await capabilitiesOf(computer);
       let next: Transcript;
-      let page: { title?: string; state?: string; approvals: Approval[]; startedAt?: number | null };
+      let page: { title?: string; state?: string; approvals: Approval[]; questions?: Question[]; startedAt?: number | null };
       if (caps.typed) {
         const changes = await readChanges(computer, taskId, rev.current);
         if (keyRef.current !== mine) return;
@@ -77,14 +85,18 @@ export function useConversation(
         page = changes;
       } else {
         // NovaDesk pages by position: re-read the tail, where streaming happens.
-        const from = Math.max(0, current.current.items.length - 3);
-        const tail = await readDetailed(computer, taskId, from);
+        let from = Math.max(0, raw.current.length - 3);
+        let tail = await readDetailed(computer, taskId, from);
+        // The chat changed above the tail, or a turn just ended and tidied it: read it all.
+        if (from > 0 && (tail.messages[0]?.id !== raw.current[from]?.id || (wasRunning.current && tail.state !== 'running'))) {
+          from = 0;
+          tail = await readDetailed(computer, taskId, 0);
+        }
         if (keyRef.current !== mine) return;
-        const fresh = tail.messages
-          .map((m, i) => fromMessage(m, `p${from + i}`))
+        raw.current = [...raw.current.slice(0, from), ...tail.messages];
+        const items = raw.current
+          .map((m, i) => fromMessage(m, `p${i}`))
           .filter((item): item is Item => item !== null);
-        const kept = current.current.items.slice(0, from);
-        const items = [...kept, ...fresh];
         const same =
           items.length === current.current.items.length &&
           items.every((item, i) => JSON.stringify(item) === JSON.stringify(current.current.items[i]));
@@ -95,9 +107,12 @@ export function useConversation(
       setTranscript(next);
       setTitle(page.title);
       const live = page.state === 'running';
+      wasRunning.current = live;
       setRunning(live);
       setStartedAt((seen) => (live ? (page.startedAt ?? seen ?? Date.now()) : null));
       setApprovals((old) => (JSON.stringify(old) === JSON.stringify(page.approvals) ? old : page.approvals));
+      const asked = Array.isArray(page.questions) ? page.questions : [];
+      setQuestions((old) => (JSON.stringify(old) === JSON.stringify(asked) ? old : asked));
       setError('');
     } catch (err) {
       if (keyRef.current !== mine) return;
@@ -179,5 +194,5 @@ export function useConversation(
     };
   }, [computer, taskId, refresh, pushed]);
 
-  return { items: transcript.items, title, running, approvals, startedAt, loaded, error, refresh };
+  return { items: transcript.items, title, running, approvals, questions, startedAt, loaded, error, refresh };
 }

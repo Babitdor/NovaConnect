@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { listTasks } from '../../lib/api';
-import type { Computer, Task } from '../../lib/api';
+import { closeSession, createSession, launchOptions, listTasks } from '../../lib/api';
+import type { Computer, LaunchFolder, Task } from '../../lib/api';
 import { radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
@@ -13,6 +13,7 @@ import { groupSessions } from '../../lib/sessionGroups';
 import { Conversation } from '../chat/Conversation';
 import { Sheet } from '../Sheet';
 import { IconButton } from '../ui';
+import { NewSession } from './NewSession';
 import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
 import { Pressable } from '../Press';
 
@@ -31,6 +32,11 @@ export function CodePane({ computers }: { computers: Computer[] }) {
   const [sessions, setSessions] = useState<Task[]>([]);
   const [session, setSession] = useState('cli');
   const [jobs, setJobs] = useState(0);
+  // Under `nova rc` the phone opens and closes sessions; launch names who does it.
+  const [launch, setLaunch] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [folders, setFolders] = useState<LaunchFolder[] | string | null>(null);
+  const [closing, setClosing] = useState<string | null>(null);
   // The revision each session was last seen at: a session that moved on since shows a dot.
   const [seen, setSeen] = useState<Record<string, number>>({});
   const approvalsBefore = useRef(0);
@@ -45,6 +51,7 @@ export function CodePane({ computers }: { computers: Computer[] }) {
     setWanted(null);
     setSeen({});
     setJobs(0);
+    setLaunch(null);
   }
 
   useEffect(
@@ -68,6 +75,7 @@ export function CodePane({ computers }: { computers: Computer[] }) {
       const tasks = listing.tasks ?? [];
       setSessions(tasks);
       setJobs(listing.jobs ?? 0);
+      setLaunch(listing.launch ?? null);
       setSeen((old) => {
         const next = { ...old };
         for (const t of tasks) if (next[t.id] === undefined || t.id === session) next[t.id] = t.rev ?? 0;
@@ -89,12 +97,34 @@ export function CodePane({ computers }: { computers: Computer[] }) {
     return (
       <EmptyPane
         title="NovaCode, on the go."
-        body="In NovaCode run /remote start mobile, then scan the code it prints. Each Nova session shows up here."
+        body="On the computer run nova rc in a project folder (or /remote start mobile inside NovaCode), then scan the code it prints. Each Nova session shows up here."
       />
     );
   }
 
   const attention = sessions.some((t) => t.id !== session && ((t.approvals ?? 0) > 0 || (t.rev ?? 0) > (seen[t.id] ?? Infinity)));
+  const compose = async () => {
+    if (!launch) return;
+    setDrawer(false);
+    setComposing(true);
+    setFolders(null);
+    try {
+      setFolders(await launchOptions(computer, launch));
+    } catch (err) {
+      setFolders(err instanceof Error ? err.message : String(err));
+    }
+  };
+  const end = async (id: string) => {
+    setClosing(null);
+    try {
+      await closeSession(computer, id);
+      if (id === session) setSession('cli');
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  };
+
   const choose_ = (id: string, rev?: number) => {
     setSession(id);
     setSeen((old) => ({ ...old, [id]: rev ?? 0 }));
@@ -103,7 +133,11 @@ export function CodePane({ computers }: { computers: Computer[] }) {
 
   return (
     <View style={styles.fill}>
-      <PaneBar title="NovaCode" leading={<IconButton icon="menu" label="Sessions" dot={attention} onPress={() => setDrawer(true)} />}>
+      <PaneBar
+        title="NovaCode"
+        leading={<IconButton icon="menu" label="Sessions" dot={attention} onPress={() => setDrawer(true)} />}
+        actions={launch ? <IconButton icon="plus" label="New session" onPress={compose} /> : undefined}
+      >
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>
       <PaneCard>
@@ -140,6 +174,17 @@ export function CodePane({ computers }: { computers: Computer[] }) {
               const on = task.id === session;
               const waiting = task.approvals ?? 0;
               const unread = !on && (task.rev ?? 0) > (seen[task.id] ?? Infinity);
+              if (closing === task.id) {
+                return (
+                  <View key={task.id} style={[styles.session, styles.confirm, { borderColor: palette.proof }]}>
+                    <Text numberOfLines={1} style={[type.small, styles.grow, { color: palette.ink }]}>
+                      {`End ${task.title || 'session'}? Unsaved work stays in its worktree.`}
+                    </Text>
+                    <IconButton icon="check" label={`End ${task.title || 'session'}`} tone="proof" onPress={() => end(task.id)} />
+                    <IconButton icon="x" label="Keep it" tone="muted" onPress={() => setClosing(null)} />
+                  </View>
+                );
+              }
               return (
                 <Pressable
                   key={task.id}
@@ -158,16 +203,36 @@ export function CodePane({ computers }: { computers: Computer[] }) {
                   ) : unread ? (
                     <View style={[styles.unread, { backgroundColor: palette.accent }]} />
                   ) : null}
+                  {task.closable ? (
+                    <IconButton icon="x" label={`End ${task.title || 'session'}`} tone="muted" bordered={false} onPress={() => setClosing(task.id)} />
+                  ) : null}
                 </Pressable>
               );
                 })}
               </View>
             ))}
             {!sessions.length ? <Text style={[type.small, { color: palette.muted }]}>No sessions yet.</Text> : null}
+            {launch ? (
+              <Pressable accessibilityRole="button" onPress={compose} style={[styles.session, { borderColor: palette.line }]}>
+                <Text style={[type.body, { color: palette.accent }]}>+ New session</Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
           <DrawerFoot onNavigate={() => setDrawer(false)} />
         </>
       </Sheet>
+      <NewSession
+        open={composing}
+        onClose={() => setComposing(false)}
+        folders={folders}
+        onCreate={async (title, folder, worktree) => {
+          if (!launch) return;
+          const made = await createSession(computer, launch, title, folder, worktree);
+          setComposing(false);
+          await load();
+          choose_(made.taskId);
+        }}
+      />
     </View>
   );
 }
@@ -182,5 +247,6 @@ const styles = StyleSheet.create({
   session: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderWidth: 1, borderRadius: radius.field },
   dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1 },
   unread: { width: 8, height: 8, borderRadius: 4 },
+  confirm: { gap: 4, paddingRight: 4 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, overflow: 'hidden' },
 });

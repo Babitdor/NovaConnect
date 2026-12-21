@@ -11,6 +11,7 @@ import {
   needsFolder,
   queueMessage,
   respondApproval,
+  answerAsk,
   send,
   steerTask,
   upload,
@@ -32,6 +33,7 @@ import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
 import { ModesSheet } from './Modes';
+import { AskCard } from './AskCard';
 import { ItemRow, ToolGroup } from './ItemRow';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
@@ -64,7 +66,7 @@ export function Conversation({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
   const conversation = useConversation(computer, taskId, onError);
-  const { items, running, approvals, startedAt, loaded, error, refresh } = conversation;
+  const { items, running, approvals, questions, startedAt, loaded, error, refresh } = conversation;
   const elapsed = useElapsed(running ? startedAt : null);
   const { keepAwake } = useTheme();
   const modes = useModes(computer, taskId, running);
@@ -281,6 +283,22 @@ export function Conversation({
           </Pressable>
         ) : null}
       </View>
+      {questions.map((question) => (
+        <AskCard
+          key={question.id}
+          question={question}
+          onAnswer={async (answer) => {
+            setSendError('');
+            try {
+              await answerAsk(computer, taskId, question.id, answer);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              await refresh();
+            } catch (err) {
+              setSendError(err instanceof Error ? err.message : String(err));
+            }
+          }}
+        />
+      ))}
       {approvals.map((approval) => (
         <View key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
           <Chip label={approval.title || 'Approval needed'} strike />
