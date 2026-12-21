@@ -10,7 +10,7 @@ import * as Haptics from '../../lib/haptics';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,7 +22,6 @@ import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
-import { IconButton } from '../ui';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
 
@@ -30,6 +29,23 @@ export type Attachment = { uri: string; base64: string };
 export type SendMode = 'send' | 'steer' | 'queue';
 
 const SIDE = 1280;
+const BARS = 24; // the waveform's dots, newest on the right
+const QUIET = -50; // dB at which a dot is flat
+
+/** A recording as base64: expo-file-system reads it on a phone; the web has only a blob URL. */
+async function readRecording(uri: string): Promise<string> {
+  if (Platform.OS !== 'web') return new File(uri).base64();
+  const blob = await (await fetch(uri)).blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** A metering reading (dB, 0 is loudest) as 0..1. */
+const level = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? QUIET) - QUIET) / -QUIET));
 
 /** A picked photo, shrunk to at most 1280 px and re-encoded as JPEG for the trip. */
 async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Attachment> {
@@ -52,6 +68,8 @@ type Props = {
   commands: Command[];
   busy: boolean;
   onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; id: string }) => Promise<boolean>;
+  /** Speech to text on the computer (NovaDesk): the words come back into the box. */
+  onTranscribe?: (audio: string) => Promise<string>;
   onStop: () => void;
   shortcuts?: string[];
   /** The session's modes; with none (a Bot, or an older computer) there is no pill. */
@@ -59,7 +77,7 @@ type Props = {
   onModes?: () => void;
 };
 
-export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onStop, shortcuts = [], modes = [], onModes }: Props) {
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onStop, shortcuts = [], modes = [], onModes }: Props) {
   const palette = usePalette();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
@@ -67,8 +85,19 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const [deskMode, setDeskMode] = useState<'steer' | 'queue'>('steer');
   const [note, setNote] = useState('');
   const [palette_, setPaletteOpen] = useState(false);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const recording = useAudioRecorderState(recorder);
+  const [levels, setLevels] = useState<number[]>([]);
+  const [hearing, setHearing] = useState(false); // the computer is turning the recording into words
+  const meter = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopMeter = () => {
+    if (meter.current) clearInterval(meter.current);
+    meter.current = null;
+    setLevels([]);
+  };
+  useEffect(() => () => {
+    if (meter.current) clearInterval(meter.current);
+  }, []);
   const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
   const code = host === 'code';
   const bot = host === 'bot';
@@ -123,20 +152,51 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
     }
   };
 
+  /** Ends the recording and reads it back as base64, or null when there is nothing. */
+  const finish = async () => {
+    stopMeter();
+    await recorder.stop();
+    const uri = recorder.uri;
+    return uri ? await readRecording(uri) : null;
+  };
+
+  /** ■ on NovaDesk: stop, and put what was said in the box to edit before sending. */
+  const stopToText = async () => {
+    if (inFlight.current || !onTranscribe) return;
+    inFlight.current = true;
+    setHearing(true);
+    try {
+      const base64 = await finish();
+      const words = base64 ? (await onTranscribe(base64)).trim() : '';
+      if (words) setDraft((text) => [text.trim(), words].filter(Boolean).join(' '));
+      else setNote('Nothing was heard. Try again a little closer to the phone.');
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'The recording could not be turned into text.');
+    } finally {
+      setHearing(false);
+      inFlight.current = false;
+    }
+  };
+
   const toggleRecording = async () => {
     setNote('');
     if (recording.isRecording) {
       if (inFlight.current) return;
       inFlight.current = true;
+      setHearing(!!onTranscribe);
       try {
-        await recorder.stop();
-        const uri = recorder.uri;
-        if (!uri) return;
-        const base64 = await new File(uri).base64();
-        if (await onSend(draft.trim(), { images: [], audio: base64, mode, id: newId() })) setDraft('');
-      } catch {
-        setNote('The voice note could not be read.');
+        const base64 = await finish();
+        if (!base64) return;
+        if (onTranscribe) {
+          // NovaDesk takes text: send what was typed and said together.
+          const text = [draft.trim(), (await onTranscribe(base64)).trim()].filter(Boolean).join(' ');
+          if (!text) setNote('Nothing was heard. Try again a little closer to the phone.');
+          else if (await onSend(text, { images: [], mode, id: newId() })) setDraft('');
+        } else if (await onSend(draft.trim(), { images: [], audio: base64, mode, id: newId() })) setDraft('');
+      } catch (err) {
+        setNote(onTranscribe && err instanceof Error ? err.message : 'The voice note could not be read.');
       } finally {
+        setHearing(false);
         inFlight.current = false;
       }
       return;
@@ -149,14 +209,19 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
     await recorder.prepareToRecordAsync();
     recorder.record();
+    meter.current = setInterval(() => {
+      const db = recorder.getStatus().metering;
+      setLevels((list) => [...list, level(db)].slice(-BARS));
+    }, 90);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   };
 
   const cancelRecording = async () => {
+    stopMeter();
     await recorder.stop();
   };
 
-  const seconds = Math.floor((recording.durationMillis ?? 0) / 1000);
+  const voice = recording.isRecording || hearing;
   const sendLabel = busy ? '…' : mode === 'steer' ? 'Steer' : mode === 'queue' ? 'Queue' : 'Send';
 
   return (
@@ -223,16 +288,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
 
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
 
-      {recording.isRecording ? (
-        <View style={[styles.recording, { borderColor: palette.proof }]}>
-          <View style={[styles.dot, { backgroundColor: palette.proof }]} />
-          <Text style={[type.small, styles.grow, { color: palette.ink }]}>{`Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</Text>
-          <IconButton icon="trash-2" label="Discard voice note" tone="muted" onPress={cancelRecording} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Send voice note" onPress={toggleRecording} style={[styles.sendIcon, { backgroundColor: palette.accent }]}>
-            <Icon name="send" size={20} color={palette.ground} />
-          </Pressable>
-        </View>
-      ) : (
+      {(
         <View style={[styles.box, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           <TextInput
             value={draft}
@@ -243,6 +299,35 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
             accessibilityLabel="Message"
             style={[styles.input, { color: palette.ink }]}
           />
+          {voice ? (
+            <View style={styles.tools}>
+              <Round icon="x" label="Discard the recording" onPress={cancelRecording} disabled={hearing} />
+              <Wave levels={levels} active={recording.isRecording} />
+              {onTranscribe ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Stop and write what you said"
+                  accessibilityState={{ busy: hearing, disabled: hearing }}
+                  disabled={hearing}
+                  onPress={stopToText}
+                  pressScale={0.9}
+                  style={[styles.round, { backgroundColor: palette.raised }]}
+                >
+                  {hearing ? <ActivityIndicator color={palette.ink} /> : <View style={[styles.stopMark, { backgroundColor: palette.ink }]} />}
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={onTranscribe ? 'Send what you said' : 'Send voice note'}
+                disabled={hearing}
+                onPress={toggleRecording}
+                pressScale={0.9}
+                style={[styles.round, { backgroundColor: palette.accent }]}
+              >
+                <Icon name="arrow-up" size={22} color={palette.ground} />
+              </Pressable>
+            </View>
+          ) : (
           <View style={styles.tools}>
             {code ? <Round icon="plus" label="Attach a photo" expanded={menu} onPress={() => setMenu((value) => !value)} /> : null}
             {running && !code && !bot ? (
@@ -296,7 +381,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               </Pressable>
             ) : null}
             <View style={styles.grow} />
-            {(code || bot) && !canSend && !busy ? <Round icon="mic" label="Record a voice note" onPress={toggleRecording} /> : null}
+            {(code || bot || onTranscribe) && !canSend && !busy ? <Round icon="mic" label={onTranscribe ? 'Talk instead of typing' : 'Record a voice note'} onPress={toggleRecording} /> : null}
             {canSend || busy || (!code && !bot && !running) ? (
               <Pressable
                 accessibilityRole="button"
@@ -312,6 +397,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
             ) : null}
             {running ? <Round icon="square" label="Stop Nova" onPress={onStop} /> : null}
           </View>
+          )}
         </View>
       )}
       <CommandPalette open={palette_} commands={commands} onClose={() => setPaletteOpen(false)} onChoose={(command) => setDraft(`/${command} `)} />
@@ -372,14 +458,31 @@ function CommandPalette({ open, commands, onClose, onChoose }: { open: boolean; 
   );
 }
 
+/** The live level while recording: a row of dots that grow with your voice, newest on the right. */
+function Wave({ levels, active }: { levels: number[]; active: boolean }) {
+  const palette = usePalette();
+  const bars = [...Array<number>(Math.max(0, BARS - levels.length)).fill(0), ...levels];
+  return (
+    <View accessible accessibilityLabel={active ? 'Recording' : 'Writing what you said'} style={styles.wave}>
+      {bars.map((value, i) => (
+        <View
+          key={i}
+          style={[styles.bar, { height: 5 + Math.round(value * 15), backgroundColor: value > 0.08 ? palette.ink : palette.muted }]}
+        />
+      ))}
+    </View>
+  );
+}
+
 /** A round tool button in the composer's bottom row. */
-function Round({ icon, label, expanded, onPress }: { icon: IconName; label: string; expanded?: boolean; onPress: () => void }) {
+function Round({ icon, label, expanded, disabled, onPress }: { icon: IconName; label: string; expanded?: boolean; disabled?: boolean; onPress: () => void }) {
   const palette = usePalette();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      accessibilityState={expanded === undefined ? { disabled } : { expanded, disabled }}
+      disabled={disabled}
       onPress={onPress}
       pressScale={0.9}
       style={[styles.round, { backgroundColor: palette.raised }]}
@@ -418,9 +521,9 @@ const styles = StyleSheet.create({
   menu: { borderWidth: 1, borderRadius: radius.plate, overflow: 'hidden' },
   menuButton: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   note: { paddingHorizontal: 2 },
-  recording: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 30, minHeight: 56, paddingHorizontal: 12 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  sendIcon: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
+  wave: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, height: 44, overflow: 'hidden' },
+  bar: { width: 5, borderRadius: 3 },
+  stopMark: { width: 16, height: 16, borderRadius: 4 },
   input: { paddingHorizontal: 10, paddingVertical: 10, fontFamily: fonts.mono, fontSize: 16, minHeight: 48, maxHeight: 160 },
   palette: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '15%', borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 18, paddingTop: 6, gap: 10 },
   search: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 16 },

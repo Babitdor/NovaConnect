@@ -272,6 +272,12 @@ export function readImage(p: Computer, id: string): Promise<string> {
 
 const UPLOAD_PIECE = 150_000;
 
+/** NovaDesk's speech to text: a recording in, its words out (nothing is sent). */
+export async function transcribe(p: Computer, base64: string): Promise<string> {
+  const audio = await upload(p, base64);
+  return (await callTool<{ text: string }>(p, 'transcribe', { audio })).text ?? '';
+}
+
 /** Sends a photo or voice note in pieces that fit one relay frame; resolves to its upload id. */
 export async function upload(p: Computer, base64: string): Promise<string> {
   let id: string | undefined;

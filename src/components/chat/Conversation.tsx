@@ -14,6 +14,7 @@ import {
   answerAsk,
   send,
   steerTask,
+  transcribe,
   upload,
 } from '../../lib/api';
 import type { Approval, Command, Computer, Project } from '../../lib/api';
@@ -328,6 +329,7 @@ export function Conversation({
         busy={sending}
         keyboardOpen={keyboard > 0}
         onSend={deliver}
+        onTranscribe={host === 'desk' ? (audio) => transcribe(computer, audio) : undefined}
         onStop={stop}
         shortcuts={!shortcuts ? [] : host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
         modes={modes.modes}
