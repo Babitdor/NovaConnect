@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffLines, emptyTranscript, fromMessage, matchCommands, merge, numberedDiff, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
+import { diffLines, emptyTranscript, fromMessage, imagePath, matchCommands, withImageReads, merge, numberedDiff, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
 
 test('NovaCode changes merge by id, in creation order, and deletions remove', () => {
   let t = merge(emptyTranscript(), [
@@ -124,4 +124,26 @@ test('a run of tool calls reads as words, by kind in first-seen order, with fail
     toolRunTitle([tool('1', 'Edit', { diff: '+a' }), tool('2', 'Grep', { ok: false }), tool('3', 'Bash'), tool('4', 'Bash')]),
     'Edited a file, searched files (1 failed), ran 2 commands',
   );
+});
+test('a tool that read an image file is found from its (possibly clipped) input', () => {
+  assert.equal(imagePath({ label: 'Read', input: '{"file_path":"C:\\\\shots\\\\a.PNG","limit":5' }), 'C:\\shots\\a.PNG');
+  assert.equal(imagePath({ label: 'read_file', input: '{"path": "docs/x.jpeg"}' }), 'docs/x.jpeg');
+  assert.equal(imagePath({ label: 'view_image', input: '/tmp/y.jpg' }), '/tmp/y.jpg');
+  assert.equal(imagePath({ label: 'Read', input: '{"file_path":"notes.md"}' }), null);
+  assert.equal(imagePath({ label: 'Bash', input: '{"command":"open a.png","path":"a.png"}' }), null);
+});
+
+test('image reads show after their run of tools, once per path, and never for a failed read', () => {
+  const tool = (id: string, input: string, extra = {}) => ({ id, kind: 'tool' as const, label: 'Read', input, ok: true, ...extra });
+  const out = withImageReads([
+    tool('t1', '{"file_path":"a.png"}'),
+    tool('t2', '{"file_path":"notes.md"}'),
+    tool('t3', '{"file_path":"bad.png"}', { ok: false }),
+    { id: 'm', kind: 'assistant', text: 'Here' },
+    tool('t4', '{"file_path":"a.png"}'),
+    tool('t5', '{"file_path":"b.jpg"}', { running: true }),
+  ], 'desk:task1');
+  assert.deepEqual(out.map((i) => i.id), ['t1', 't2', 't3', 't1:image', 'm', 't4', 't5']);
+  const image = out[3];
+  assert.ok(image.kind === 'image' && image.image === 'desk:task1:a.png' && image.compact);
 });

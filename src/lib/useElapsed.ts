@@ -18,3 +18,19 @@ export function useElapsed(since: number | null): string {
   }, [since]);
   return since == null ? '' : formatElapsed(now - since);
 }
+
+/** The same clock for a host that only says whether a turn runs, not since when:
+ *  it counts from the moment `running` turns true. */
+export function useRunClock(running: boolean): string {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (!running) return;
+    const began = Date.now();
+    const timer = setInterval(() => setText(formatElapsed(Date.now() - began)), 1000);
+    return () => {
+      clearInterval(timer);
+      setText('');
+    };
+  }, [running]);
+  return running ? text || '0:00' : '';
+}

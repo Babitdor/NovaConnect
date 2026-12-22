@@ -31,7 +31,7 @@ export type Item = Base &
     | { kind: 'todos'; todos: Todo[] }
     | { kind: 'subagent'; agent: string; label: string; status: string; preview?: string; duration?: number | null; error?: string }
     | { kind: 'team'; sender: string; to: string; text: string; report?: boolean }
-    | { kind: 'image'; image: string; width?: number; height?: number; caption?: string }
+    | { kind: 'image'; image: string; width?: number; height?: number; caption?: string; compact?: boolean }
     | { kind: 'question'; text: string; options: string[]; open: boolean }
     | { kind: 'notice'; text: string; level?: string }
     | { kind: 'error'; text: string }
@@ -311,4 +311,53 @@ export function activityLine(activity: ReturnType<typeof activityOf>, jobs: numb
   if (activity.tools.length) parts.push(`${activity.tools.length} ${activity.tools.length === 1 ? 'tool' : 'tools'}`);
   if (jobs) parts.push(`${jobs} ${jobs === 1 ? 'job' : 'jobs'}`);
   return parts.join(' · ') || 'nothing running';
+}
+
+const IMAGE_FILE = /\.(png|jpe?g)$/i;
+const SHELL = /bash|shell|exec|command|terminal|powershell|\brun\b/i;
+const PATH_KEY = /"(?:file_path|filePath|path|absolute_path|image_path|imagePath|target_file|file)"\s*:\s*"((?:[^"\\]|\\.)+)"/;
+
+/**
+ * The image file a tool call read, from its input: `{"file_path": ".../a.png"}`
+ * and the like, or an input that is just the path. Inputs reach the phone
+ * clipped, so the key is matched rather than the whole input parsed. Shell
+ * commands are skipped: a path in a command is not a read.
+ */
+export function imagePath(tool: { label: string; name?: string; input?: string }): string | null {
+  if (SHELL.test(tool.name ?? tool.label)) return null;
+  const input = (tool.input ?? '').trim();
+  const match = PATH_KEY.exec(input);
+  let path = '';
+  if (match) {
+    try {
+      path = JSON.parse(`"${match[1]}"`);
+    } catch {
+      return null;
+    }
+  } else if (!/[\s{}"]/.test(input)) path = input;
+  return IMAGE_FILE.test(path) ? path : null;
+}
+
+/**
+ * Hosts that do not send image items themselves (NovaDesk tasks and bots): an
+ * image a finished tool read shows after its run of tools, fetched from the
+ * host as `<owner>:<path>`. The host serves it only if that transcript read it.
+ */
+export function withImageReads(items: Item[], owner: string): Item[] {
+  const out: Item[] = [];
+  let pending: Item[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== 'tool') {
+      out.push(...pending);
+      pending = [];
+    }
+    out.push(item);
+    if (item.kind !== 'tool' || item.running || item.ok === false) continue;
+    const path = imagePath(item);
+    if (!path || seen.has(path)) continue;
+    seen.add(path);
+    pending.push({ id: `${item.id}:image`, kind: 'image', image: `${owner}:${path}`, caption: path.split(/[\\/]/).pop(), compact: true });
+  }
+  return [...out, ...pending];
 }

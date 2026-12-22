@@ -19,7 +19,7 @@ import {
 } from '../../lib/api';
 import type { Approval, Command, Computer, Project } from '../../lib/api';
 import { afterSend } from '../../lib/afterSend';
-import { rowsOf } from '../../lib/items';
+import { rowsOf, withImageReads } from '../../lib/items';
 import type { Row } from '../../lib/items';
 import { fonts, type, usePalette, useTheme, radius } from '../../lib/theme';
 import { useConversation } from '../../lib/useConversation';
@@ -94,7 +94,8 @@ export function Conversation({
   // A NovaDesk message waiting for its task to be given a folder.
   const [folderFor, setFolderFor] = useState<{ text: string; mode: SendMode } | null>(null);
   const shown = useMemo(() => (reasoning ? items : items.filter((item) => item.kind !== 'thinking')), [items, reasoning]);
-  const rows = useMemo(() => rowsOf(shown), [shown]);
+  // NovaCode sends image items itself; for a NovaDesk task the phone adds them.
+  const rows = useMemo(() => rowsOf(host === 'desk' ? withImageReads(shown, `desk:${taskId}`) : shown), [shown, host, taskId]);
 
   // Follow new messages unless the reader scrolled up. Content that shrinks (a
   // card folding) or a list that changes height (an approval card) never counts

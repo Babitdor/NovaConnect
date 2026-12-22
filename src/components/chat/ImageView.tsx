@@ -16,6 +16,7 @@ export function ImageView({
   height,
   caption,
   thumb = false,
+  compact = false,
 }: {
   computer: Computer;
   image: string;
@@ -23,6 +24,8 @@ export function ImageView({
   height?: number;
   caption?: string;
   thumb?: boolean;
+  /** A preview card rather than the full width: an image a tool read. */
+  compact?: boolean;
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -41,7 +44,11 @@ export function ImageView({
   }, [computer, image]);
 
   const ratio = width && height ? width / height : 4 / 3;
-  const box = thumb ? { width: 72, height: 72 } : { width: '100%' as const, aspectRatio: Math.max(0.5, Math.min(ratio, 3)) };
+  const box = thumb
+    ? { width: 72, height: 72 }
+    : compact
+      ? { width: 240, aspectRatio: Math.max(0.75, Math.min(ratio, 2)) }
+      : { width: '100%' as const, aspectRatio: Math.max(0.5, Math.min(ratio, 3)) };
 
   return (
     <View style={thumb ? null : styles.wrap}>

@@ -56,7 +56,7 @@ function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props
       body = <TeamNote item={item} />;
       break;
     case 'image':
-      body = <ImageView computer={computer} image={item.image} width={item.width} height={item.height} caption={item.caption} />;
+      body = <ImageView computer={computer} image={item.image} width={item.width} height={item.height} caption={item.caption} compact={item.compact} />;
       break;
     case 'question':
       body = <QuestionCard item={item} onAnswer={onAnswer} />;

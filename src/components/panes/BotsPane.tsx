@@ -29,7 +29,7 @@ import {
 import type { Bot, Interrupt, InterruptReply, Roster } from '../../lib/bots';
 import { emptyView, fold } from '../../lib/botView';
 import type { Card, View as BotView } from '../../lib/botView';
-import { rowsOf } from '../../lib/items';
+import { rowsOf, withImageReads } from '../../lib/items';
 import type { Row } from '../../lib/items';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
@@ -44,6 +44,8 @@ import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
 import type { Attachment } from '../chat/Composer';
 import { ItemRow, ToolGroup } from '../chat/ItemRow';
+import { Working } from '../chat/Working';
+import { useRunClock } from '../../lib/useElapsed';
 import { Button, Chip, IconButton } from '../ui';
 import { BotPanel, BotEditor } from './BotPanels';
 import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
@@ -236,7 +238,21 @@ function BotChat({
   const [note, setNote] = useState('');
   const count = useRef(0);
   const list = useRef<FlatList<Row>>(null);
-  const rows = useMemo(() => rowsOf(view.items), [view.items]);
+  const rows = useMemo(() => rowsOf(withImageReads(view.items, `bot:${bot.id}`)), [view.items, bot.id]);
+  const elapsed = useRunClock(running);
+  // The list learns a new row's height (the working row, say) a frame after it
+  // reports the change, so the scroll waits for it, once per burst.
+  const scrolling = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toEnd = useCallback(() => {
+    if (scrolling.current) return;
+    scrolling.current = setTimeout(() => {
+      scrolling.current = null;
+      list.current?.scrollToEnd({ animated: false });
+    }, 60);
+  }, []);
+  useEffect(() => () => {
+    if (scrolling.current) clearTimeout(scrolling.current);
+  }, []);
 
   // Rows only append within a chat, so each poll asks from the count it holds.
   // ponytail: fold copies the item list per row, fine for hundreds of rows.
@@ -380,7 +396,7 @@ function BotChat({
         keyExtractor={(row) => row.key}
         renderItem={renderRow}
         contentContainerStyle={styles.log}
-        onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+        onContentSizeChange={toEnd}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           loaded ? (
@@ -390,6 +406,7 @@ function BotChat({
             </View>
           ) : undefined
         }
+        ListFooterComponent={running && rows.length ? <Working elapsed={elapsed} /> : undefined}
         initialNumToRender={24}
       />
       {interrupt ? <InterruptCard key={interrupt.interruptId} request={interrupt} onReply={(reply) => act(respondBot(computer, bot.id, interrupt.interruptId, reply).then(() => setInterrupt(null)))} /> : null}
