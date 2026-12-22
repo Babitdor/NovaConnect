@@ -5,6 +5,7 @@ import * as Linking from 'expo-linking';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardScroll } from '../KeyboardScroll';
@@ -240,16 +241,29 @@ function BotChat({
   const list = useRef<FlatList<Row>>(null);
   const rows = useMemo(() => rowsOf(withImageReads(view.items, `bot:${bot.id}`)), [view.items, bot.id]);
   const elapsed = useRunClock(running);
-  // The list learns a new row's height (the working row, say) a frame after it
-  // reports the change, so the scroll waits for it, once per burst.
+  // Follow new rows unless the reader scrolled up, as Conversation does. The list
+  // learns a new row's height a frame after it reports the change, so the scroll
+  // waits for it, once per burst.
+  // ponytail: no jump-to-latest button here; sending or scrolling down follows again.
+  const follow = useRef(true);
+  const lastY = useRef(0);
+  const lastHeight = useRef(0);
   const scrolling = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toEnd = useCallback(() => {
-    if (scrolling.current) return;
+    if (!follow.current || scrolling.current) return;
     scrolling.current = setTimeout(() => {
       scrolling.current = null;
-      list.current?.scrollToEnd({ animated: false });
+      if (follow.current) list.current?.scrollToEnd({ animated: false });
     }, 60);
   }, []);
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const y = contentOffset.y;
+    if (contentSize.height - y - layoutMeasurement.height < 80) follow.current = true;
+    else if (y < lastY.current - 4 && contentSize.height >= lastHeight.current) follow.current = false;
+    lastY.current = y;
+    lastHeight.current = contentSize.height;
+  };
   useEffect(() => () => {
     if (scrolling.current) clearTimeout(scrolling.current);
   }, []);
@@ -325,6 +339,7 @@ function BotChat({
         else await sendToBot(computer, bot.id, text, call, extra.id);
         void afterSend(async () => {
           await Promise.all([pull(), onChanged()]);
+          follow.current = true;
           list.current?.scrollToEnd({ animated: true });
         });
         return true;
@@ -397,6 +412,8 @@ function BotChat({
         renderItem={renderRow}
         contentContainerStyle={styles.log}
         onContentSizeChange={toEnd}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           loaded ? (
