@@ -36,6 +36,7 @@ import type { Attachment, SendMode } from './Composer';
 import { ModesSheet } from './Modes';
 import { AskCard } from './AskCard';
 import { ItemRow, ToolGroup } from './ItemRow';
+import { Working } from './Working';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
 
@@ -356,17 +357,6 @@ export function Conversation({
   );
 }
 
-function Working({ elapsed }: { elapsed: string }) {
-  const palette = usePalette();
-  return (
-    <View style={[styles.working, { borderColor: palette.line }]} accessibilityLabel={`Working for ${elapsed}`}>
-      <View style={[styles.dot, { backgroundColor: palette.live }]} />
-      <Text style={[type.meta, styles.grow, { color: palette.muted }]}>Working…</Text>
-      {elapsed ? <Text style={[type.meta, { color: palette.ink, fontFamily: fonts.monoMedium }]}>{elapsed}</Text> : null}
-    </View>
-  );
-}
-
 /** NovaDesk: choose the folder a task without one works in; NovaDesk opens it. */
 function FolderSheet({
   open,
@@ -422,8 +412,6 @@ const styles = StyleSheet.create({
   banner: { borderBottomWidth: 1, paddingHorizontal: 16, paddingVertical: 6 },
   log: { padding: 14, gap: 10, flexGrow: 1 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 80, paddingHorizontal: 24 },
-  working: { borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 12, minHeight: 40 },
-  dot: { width: 8, height: 8 },
   jump: { borderRadius: radius.pill, position: 'absolute', right: 14, bottom: 12, borderWidth: 1, minHeight: 40, paddingHorizontal: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   approval: { borderRadius: radius.plate, borderWidth: 1, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
   approvalText: { maxHeight: 200 },
