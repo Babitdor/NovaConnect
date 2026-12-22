@@ -106,13 +106,16 @@ export function Conversation({
   const lastHeight = useRef(0);
   const jumping = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // History jumps to the end; only rows that arrive after opening glide there.
+  // Gliding through history looked like it was streaming again on every launch.
+  const glide = useRef(false);
   // The list learns a new item's height a moment after it reports the change, so
   // scrolling waits for that frame (and a burst of changes scrolls once).
   const toEnd = useCallback(() => {
     if (!follow.current || pending.current) return;
     pending.current = setTimeout(() => {
       pending.current = null;
-      if (follow.current) list.current?.scrollToEnd({ animated: true });
+      if (follow.current) list.current?.scrollToEnd({ animated: glide.current });
     }, 60);
   }, []);
   useEffect(
@@ -148,6 +151,9 @@ export function Conversation({
   // (Each task gets its own Conversation, keyed by the pane, so this starts over per task.)
   const [strikeFrom, setStrikeFrom] = useState<number | null>(null);
   if (loaded && strikeFrom === null) setStrikeFrom(shown.length);
+  useEffect(() => {
+    glide.current = strikeFrom !== null && shown.length > strikeFrom;
+  }, [strikeFrom, shown.length]);
 
   useEffect(() => {
     let live = true;
