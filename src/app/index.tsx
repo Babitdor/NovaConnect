@@ -29,6 +29,13 @@ export default function Start() {
       router.replace('/pair');
       return;
     }
+    // Every computer's kind is saved from an earlier launch: open now, let them
+    // answer in the background, and show each chat from the phone's copy meanwhile.
+    if (computers.every((computer) => computer.host)) {
+      for (const computer of computers) capabilitiesOf(computer).then((caps) => setHostOf(computer.id, caps.host), () => {});
+      router.replace('/home');
+      return;
+    }
     let cancelled = false;
     (async () => {
       setDone(['pairing']);

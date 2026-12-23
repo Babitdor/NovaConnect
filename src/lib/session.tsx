@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import type { Computer, Host } from './api';
+import { dropCache } from './cache';
 import { newId } from './crypto';
 import { getIdentity } from './identity';
 import { unregisterPush } from './notify';
@@ -106,6 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       latest.current = list;
       await save(list);
       await deleteItem(itemKey(id));
+      dropCache(id);
       setComputers(list);
       if (currentId === id) {
         const next = list[0]?.id ?? null;

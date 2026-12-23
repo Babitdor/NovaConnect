@@ -29,6 +29,7 @@ import {
 } from '../../lib/bots';
 import type { Bot, Interrupt, InterruptReply, Roster, RowsPage } from '../../lib/bots';
 import { emptyView, fold } from '../../lib/botView';
+import { CACHE_ROWS, readCache, writeCache } from '../../lib/cache';
 import type { Card, View as BotView } from '../../lib/botView';
 import { rowsOf, withImageReads } from '../../lib/items';
 import type { Row } from '../../lib/items';
@@ -58,8 +59,14 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
   const palette = usePalette();
   const { computer, choose } = useTabComputer('bots', computers);
   const { fail } = useHostError();
-  const [roster, setRoster] = useState<Roster | null>(null);
-  const [botId, setBotId] = useState<string | null>(null);
+  // The bots and the open one as last seen; what runs now and what waits only come live.
+  type Seen = { roster: Roster; botId: string | null };
+  const seenOn = (id?: string) => {
+    const seen = id ? readCache<Seen>(`${id}.bots`) : null;
+    return seen ? { roster: { ...seen.roster, running: [], tasks: [] }, botId: seen.botId } : null;
+  };
+  const [roster, setRoster] = useState<Roster | null>(() => seenOn(computer?.id)?.roster ?? null);
+  const [botId, setBotId] = useState<string | null>(() => seenOn(computer?.id)?.botId ?? null);
   const [drawer, setDrawer] = useState(false);
   const [panel, setPanel] = useState(false);
   const [editing, setEditing] = useState<Partial<Bot> | null>(null);
@@ -70,11 +77,15 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
-    setRoster(null);
-    setBotId(wanted);
+    const seen = seenOn(computer?.id);
+    setRoster(seen?.roster ?? null);
+    setBotId(wanted ?? seen?.botId ?? null);
     setWanted(null);
     setUnsupported(false);
   }
+  useEffect(() => {
+    if (computer && roster && botId) writeCache(`${computer.id}.bots`, { roster, botId });
+  }, [computer, roster, botId]);
 
   useEffect(
     () =>
@@ -232,8 +243,13 @@ function BotChat({
 }) {
   const palette = usePalette();
   const keyboard = useKeyboardHeight();
-  const [view, setView] = useState<BotView>(emptyView);
+  // The chat as last seen draws first; cards (approvals, questions) only come live.
+  const cacheKey = `${computer.id}.bot.${bot.id}.${bot.generation}`;
+  const [view, setView] = useState<BotView>(() => ({ ...emptyView(), items: readCache<BotView['items']>(cacheKey) ?? [] }));
   const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (loaded) writeCache(cacheKey, view.items.slice(-CACHE_ROWS));
+  }, [loaded, cacheKey, view.items]);
   const [interrupt, setInterrupt] = useState<Interrupt | null>(null);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState('');
@@ -283,7 +299,8 @@ function BotChat({
         got.push(...page.rows);
         offset = page.nextOffset;
       }
-      if (got.length) setView((current) => got.reduce((v, entry, i) => fold(v, entry, start + i), current));
+      // The first pull is the whole chat: it replaces the cached copy rather than adding to it.
+      if (got.length || start === 0) setView((current) => got.reduce((v, entry, i) => fold(v, entry, start + i), start === 0 ? emptyView() : current));
       count.current = start + got.length;
       setInterrupt(await botInterrupt(computer, bot.id));
       setLoaded(true);

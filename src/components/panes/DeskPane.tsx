@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Input } from '../Input';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { archiveTask, createAgentTask, listTasks, pinTask, renameTask } from '../../lib/api';
+import { readCache, writeCache } from '../../lib/cache';
 import type { Computer, Project, Task } from '../../lib/api';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
@@ -32,11 +33,14 @@ const AGENTS: { id: string; name: string }[] = [
 export function DeskPane({ computers }: { computers: Computer[] }) {
   const { computer, choose } = useTabComputer('desk', computers);
   const { fail } = useHostError();
-  const [tasks, setTasks] = useState<Task[]>([]);
+  // The task list and the open task as last seen, so the chat draws before the computer answers.
+  type Seen = { tasks: Task[]; taskId: string | null };
+  const seenOn = (id?: string) => (id ? readCache<Seen>(`${id}.desk`) : null);
+  const [tasks, setTasks] = useState<Task[]>(() => seenOn(computer?.id)?.tasks ?? []);
   const [live, setLive] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
-  const [taskId, setTaskId] = useState<string | null>(null);
+  const [taskId, setTaskId] = useState<string | null>(() => seenOn(computer?.id)?.taskId ?? null);
   const [drawer, setDrawer] = useState(false);
   const [composing, setComposing] = useState(false);
   // The task a tapped notification asked for, on another computer.
@@ -45,10 +49,14 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
   const [shownFor, setShownFor] = useState(computer?.id);
   if (shownFor !== computer?.id) {
     setShownFor(computer?.id);
-    setTasks([]);
-    setTaskId(wanted);
+    const seen = seenOn(computer?.id);
+    setTasks(seen?.tasks ?? []);
+    setTaskId(wanted ?? seen?.taskId ?? null);
     setWanted(null);
   }
+  useEffect(() => {
+    if (computer && taskId) writeCache(`${computer.id}.desk`, { tasks, taskId });
+  }, [computer, tasks, taskId]);
   useEffect(
     () =>
       onOpened((opened) => {

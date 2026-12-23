@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { capabilitiesOf, readChanges, readDetailed } from './api';
+import { CACHE_ROWS, readCache, writeCache } from './cache';
 import type { Approval, Computer, Question } from './api';
 import { getIdentity } from './identity';
 import { emptyTranscript, fromMessage, merge } from './items';
@@ -22,6 +23,12 @@ export type Conversation = {
   refresh: () => Promise<void>;
 };
 
+/** The chat as last seen, drawn before the computer answers (see cache). */
+function cached(key: string): Transcript {
+  const items = key ? readCache<Item[]>(key) : null;
+  return items?.length ? { items, byId: new Map(items.map((item) => [item.id, item])) } : emptyTranscript();
+}
+
 const POLL_MS = 2000;
 const PUSHED_POLL_MS = 15_000; // a safety net; the computer says when something changed
 
@@ -35,7 +42,8 @@ export function useConversation(
   taskId: string | null,
   onError: (error: unknown) => void,
 ): Conversation {
-  const [transcript, setTranscript] = useState<Transcript>(emptyTranscript);
+  const key = computer && taskId ? `${computer.id}.${taskId}` : '';
+  const [transcript, setTranscript] = useState<Transcript>(() => cached(key));
   const [title, setTitle] = useState<string>();
   const [running, setRunning] = useState(false);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -50,7 +58,6 @@ export function useConversation(
   const current = useRef(transcript);
   const busy = useRef<Promise<void> | null>(null);
   const again = useRef(false);
-  const key = computer && taskId ? `${computer.id}:${taskId}` : '';
   const keyRef = useRef(key);
 
   // A different task starts from nothing.
@@ -59,7 +66,7 @@ export function useConversation(
     rev.current = 0;
     raw.current = [];
     wasRunning.current = false;
-    current.current = emptyTranscript();
+    current.current = cached(key);
     setTranscript(current.current);
     setApprovals([]);
     setQuestions([]);
@@ -78,10 +85,12 @@ export function useConversation(
       let next: Transcript;
       let page: { title?: string; state?: string; approvals: Approval[]; questions?: Question[]; startedAt?: number | null };
       if (caps.typed) {
+        const first = rev.current === 0;
         const changes = await readChanges(computer, taskId, rev.current);
         if (keyRef.current !== mine) return;
         rev.current = changes.rev;
-        next = merge(current.current, changes.items, { sortByRev: true });
+        // The first read is the whole chat: it replaces the cached copy rather than merging into it.
+        next = merge(first ? emptyTranscript() : current.current, changes.items, { sortByRev: true });
         page = changes;
       } else {
         // NovaDesk pages by position: re-read the tail, where streaming happens.
@@ -193,6 +202,11 @@ export function useConversation(
       subscription.remove();
     };
   }, [computer, taskId, refresh, pushed]);
+
+  // Keep what the computer last said for the next launch, not the cached copy it replaced.
+  useEffect(() => {
+    if (loaded && key) writeCache(key, transcript.items.slice(-CACHE_ROWS));
+  }, [loaded, key, transcript]);
 
   return { items: transcript.items, title, running, approvals, questions, startedAt, loaded, error, refresh };
 }

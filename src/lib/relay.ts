@@ -47,6 +47,10 @@ export class RelayConnection {
   private nextId = 1;
   private backoff = 1000;
   private openedAt = 0;
+  /** Whether this link has been open since the app started: before that, "connecting" is the first connect, not a drop. */
+  get everOpened(): boolean {
+    return this.openedAt > 0;
+  }
   private retry: ReturnType<typeof setTimeout> | null = null;
   private ping: ReturnType<typeof setInterval> | null = null;
   private pong: ReturnType<typeof setTimeout> | null = null;

@@ -45,10 +45,15 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
   const presence = usePresence(computer, identity);
   const [open, setOpen] = useState(false);
   const online = presence ? presence.state === 'open' && presence.hostOnline : null;
+  // The first connect after launch says nothing: the chat is already drawn from
+  // the phone's copy, and "reconnecting" would report a drop that never happened.
+  const first = presence?.state === 'connecting' && !presence.everOpened;
   const label = presence
     ? presence.state === 'refused'
       ? 'unpaired'
-      : presence.state !== 'open'
+      : first
+        ? ''
+        : presence.state !== 'open'
         ? 'reconnecting'
         : presence.hostOnline
           ? 'online'
@@ -58,16 +63,16 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${computer.name}, ${label}${computers.length > 1 ? '. Switch computer' : ''}`}
+        accessibilityLabel={`${computer.name}, ${label || 'connecting'}${computers.length > 1 ? '. Switch computer' : ''}`}
         disabled={computers.length < 2}
         onPress={() => setOpen((value) => !value)}
         style={[styles.chip, { backgroundColor: palette.raised }]}
       >
-        <LiveDot state={online == null ? 'idle' : online ? 'live' : 'fault'} />
+        <LiveDot state={online == null || first ? 'idle' : online ? 'live' : 'fault'} />
         <Text numberOfLines={1} style={[type.meta, styles.name, { color: palette.ink }]}>
           {computer.name}
         </Text>
-        <Text style={[type.meta, { color: online === false ? palette.proof : palette.muted }]}>{label}</Text>
+        {label ? <Text style={[type.meta, { color: online === false && !first ? palette.proof : palette.muted }]}>{label}</Text> : null}
         {computers.length > 1 ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} color={palette.accent} /> : null}
       </Pressable>
       {open ? (

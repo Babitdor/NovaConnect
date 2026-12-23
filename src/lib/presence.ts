@@ -4,7 +4,7 @@ import type { Computer } from './api';
 import { connectionFor } from './relay';
 import type { Identity, RelayState } from './relay';
 
-export type Presence = { state: RelayState; hostOnline: boolean; error: string };
+export type Presence = { state: RelayState; hostOnline: boolean; error: string; everOpened: boolean };
 
 const none = () => () => {};
 
@@ -22,9 +22,9 @@ export function usePresence(computer: Computer | null, identity: Identity | null
         unsubscribe();
       };
     },
-    () => (connection ? `${connection.state}\n${connection.hostOnline ? 1 : 0}\n${connection.error}` : ''),
+    () => (connection ? `${connection.state}\n${connection.hostOnline ? 1 : 0}\n${connection.everOpened ? 1 : 0}\n${connection.error}` : ''),
   );
   if (!connection) return null;
-  const [state, online, error] = snapshot.split('\n');
-  return { state: state as RelayState, hostOnline: online === '1', error };
+  const [state, online, opened, ...error] = snapshot.split('\n');
+  return { state: state as RelayState, hostOnline: online === '1', everOpened: opened === '1', error: error.join('\n') };
 }
