@@ -335,7 +335,19 @@ export function activityLine(activity: ReturnType<typeof activityOf>, jobs: numb
 
 const IMAGE_FILE = /\.(png|jpe?g)$/i;
 const SHELL = /bash|shell|exec|command|terminal|powershell|\brun\b/i;
-const PATH_KEY = /"(?:file_path|filePath|path|absolute_path|image_path|imagePath|target_file|file)"\s*:\s*"((?:[^"\\]|\\.)+)"/;
+const PATH_KEY = /"(?:file_path|filePath|path|absolute_path|image_path|imagePath|target_file|file|filename)"\s*:\s*"((?:[^"\\]|\\.)+)"/;
+/** A saved image a tool's output names: `"path": "…png"` or NovaCode's `[image: …png]`. */
+const OUTPUT_PATH = /"(?:path|file_path|filename|screenshot)"\s*:\s*"((?:[^"\\]|\\.)+\.(?:png|jpe?g))"|\[image: ([^\]\n]+\.(?:png|jpe?g))\]/i;
+/** An image the tool returned inline (a bot's computer screenshot): only the host has all of it. */
+const INLINE_IMAGE = /data:image\/(?:png|jpe?g|webp);base64,/;
+
+const unquote = (raw: string): string | null => {
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch {
+    return null;
+  }
+};
 
 /**
  * The image file a tool call read, from its input: `{"file_path": ".../a.png"}`
@@ -348,20 +360,23 @@ export function imagePath(tool: { label: string; name?: string; input?: string }
   const input = (tool.input ?? '').trim();
   const match = PATH_KEY.exec(input);
   let path = '';
-  if (match) {
-    try {
-      path = JSON.parse(`"${match[1]}"`);
-    } catch {
-      return null;
-    }
-  } else if (!/[\s{}"]/.test(input)) path = input;
+  if (match) path = unquote(match[1]) ?? '';
+  else if (!/[\s{}"]/.test(input)) path = input;
   return IMAGE_FILE.test(path) ? path : null;
+}
+
+/** The image a tool's output says it saved (a browser screenshot), if any. */
+export function outputImagePath(output: string | undefined): string | null {
+  const match = OUTPUT_PATH.exec(output ?? '');
+  if (!match) return null;
+  return match[1] != null ? unquote(match[1]) : match[2].trim();
 }
 
 /**
  * Hosts that do not send image items themselves (NovaDesk tasks and bots): an
- * image a finished tool read shows after its run of tools, fetched from the
- * host as `<owner>:<path>`. The host serves it only if that transcript read it.
+ * image a finished tool read, saved or returned shows after its run of tools,
+ * fetched from the host as `<owner>:<path>`, or `<owner>:call:<callId>` for an
+ * inline one. The host serves it only if that transcript holds it.
  */
 export function withImageReads(items: Item[], owner: string): Item[] {
   const out: Item[] = [];
@@ -374,10 +389,35 @@ export function withImageReads(items: Item[], owner: string): Item[] {
     }
     out.push(item);
     if (item.kind !== 'tool' || item.running || item.ok === false) continue;
-    const path = imagePath(item);
-    if (!path || seen.has(path)) continue;
-    seen.add(path);
-    pending.push({ id: `${item.id}:image`, kind: 'image', image: `${owner}:${path}`, caption: path.split(/[\\/]/).pop(), compact: true });
+    const path = imagePath(item) ?? outputImagePath(item.output);
+    // ponytail: only bots keep inline images whole (their rows); a bot tool's id is `<turn>:<callId>`.
+    const inline = !path && owner.startsWith('bot:') && INLINE_IMAGE.test(item.output ?? '');
+    const image = path ?? (inline ? `call:${item.id.slice(item.id.indexOf(':') + 1)}` : null);
+    if (!image || seen.has(image)) continue;
+    seen.add(image);
+    const caption = path ? path.split(/[\\/]/).pop() : (item.name ?? item.label);
+    pending.push({ id: `${item.id}:image`, kind: 'image', image: `${owner}:${image}`, caption, compact: true });
   }
   return [...out, ...pending];
+}
+
+const TODO_TOOL = /^(write_todos|todowrite|todo_write|update_plan)$/i;
+
+/**
+ * NovaDesk and bots send a plan as a plain tool call (write_todos, Claude's
+ * TodoWrite, Codex's update_plan): shown as the plan card instead. Inputs are
+ * clipped, so each `{…}` is read on its own and a cut-off last one is dropped.
+ */
+export function withTodos(items: Item[]): Item[] {
+  return items.map((item) => {
+    if (item.kind !== 'tool' || !TODO_TOOL.test((item.name ?? item.label).split(' · ').pop()!.trim())) return item;
+    const todos: Todo[] = [];
+    for (const [object] of (item.input ?? '').matchAll(/\{[^{}]*\}/g)) {
+      const text = /"(?:content|step|text|title)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(object);
+      const status = /"status"\s*:\s*"(\w+)"/.exec(object);
+      const content = text && unquote(text[1]);
+      if (content) todos.push({ content, status: status?.[1] ?? 'pending' });
+    }
+    return todos.length ? { id: item.id, kind: 'todos', todos } : item;
+  });
 }

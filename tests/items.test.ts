@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffLines, emptyTranscript, fromMessage, imagePath, matchCommands, withImageReads, merge, numberedDiff, rowsOf, skillName, skillText, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
+import { diffLines, emptyTranscript, fromMessage, imagePath, matchCommands, withImageReads, withTodos, merge, numberedDiff, rowsOf, skillName, skillText, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
 
 test('NovaCode changes merge by id, in creation order, and deletions remove', () => {
   let t = merge(emptyTranscript(), [
@@ -157,4 +157,29 @@ test('a skill load stands alone in the chat, named, with Nova\'s header dropped'
   assert.equal(skillName({ ...tool('x', 'shown label', '{"name":"n"}'), name: 'skills_load' }), 'n');
   assert.equal(skillName(tool('x', 'read_file', '{"name":"n"}')), null);
   assert.equal(skillText('Skill: ponytail\nPath: /s/SKILL.md\n\n# Ponytail\nBe lazy.'), '# Ponytail\nBe lazy.');
+});
+
+test('screenshots a tool saved or returned inline show too, and a plan tool becomes the plan card', () => {
+  const tool = (id: string, extra: object) => ({ id, kind: 'tool' as const, label: 'x', ok: true, ...extra });
+  const out = withImageReads([
+    tool('turn:c1', { name: 'playwright_browser_take_screenshot', input: '{\n  "filename": "after.png"\n}' }),
+    tool('turn:c2', { name: 'browser_capture', input: '{}', output: '{"path": "C:\\\\caps\\\\browser-1.png", "bytes": 5}' }),
+    tool('turn:c3', { name: 'computer_screenshot', input: '{}', output: '{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBOR' }),
+    tool('turn:c4', { name: 'shell', input: '{}', output: 'saved [image: /tmp/nova/shot.png]' }),
+  ], 'bot:b1');
+  assert.deepEqual(out.filter((i) => i.kind === 'image').map((i) => i.kind === 'image' && i.image), [
+    'bot:b1:after.png', 'bot:b1:C:\\caps\\browser-1.png', 'bot:b1:call:c3', 'bot:b1:/tmp/nova/shot.png',
+  ]);
+  // A desk task's inline image was cut off on the way: nothing to fetch.
+  assert.equal(withImageReads([tool('t', { input: '{}', output: 'data:image/png;base64,AAA' })], 'desk:t1').length, 1);
+
+  const [plan] = withTodos([tool('p', {
+    label: 'Builder · write_todos',
+    input: '{"todos": [{"content": "Audit \\"it\\"", "status": "completed"}, {"status": "in_progress", "content": "Fix"}, {"content": "Cut o',
+  })]);
+  assert.ok(plan.kind === 'todos');
+  assert.deepEqual(plan.todos, [{ content: 'Audit "it"', status: 'completed' }, { content: 'Fix', status: 'in_progress' }]);
+  const [codex] = withTodos([tool('q', { name: 'update_plan', input: '{"plan":[{"step":"Ship","status":"pending"}]}' })]);
+  assert.ok(codex.kind === 'todos' && codex.todos[0].content === 'Ship');
+  assert.equal(withTodos([tool('r', { name: 'read_file', input: '{"content":"x"}' })])[0].kind, 'tool');
 });

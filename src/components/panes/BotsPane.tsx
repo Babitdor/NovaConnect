@@ -31,7 +31,7 @@ import type { Bot, Interrupt, InterruptReply, Roster, RowsPage } from '../../lib
 import { emptyView, fold } from '../../lib/botView';
 import { CACHE_ROWS, readCache, writeCache } from '../../lib/cache';
 import type { Card, View as BotView } from '../../lib/botView';
-import { rowsOf, withImageReads } from '../../lib/items';
+import { rowsOf, withImageReads, withTodos } from '../../lib/items';
 import type { Row } from '../../lib/items';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { useHostError } from '../../lib/useHostError';
@@ -255,7 +255,7 @@ function BotChat({
   const [note, setNote] = useState('');
   const count = useRef(0);
   const list = useRef<FlatList<Row>>(null);
-  const rows = useMemo(() => rowsOf(withImageReads(view.items, `bot:${bot.id}`)), [view.items, bot.id]);
+  const rows = useMemo(() => rowsOf(withImageReads(withTodos(view.items), `bot:${bot.id}`)), [view.items, bot.id]);
   const elapsed = useRunClock(running);
   // Follow new rows unless the reader scrolled up, as Conversation does. The list
   // learns a new row's height a frame after it reports the change, so the scroll

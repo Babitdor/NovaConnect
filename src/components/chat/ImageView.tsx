@@ -8,6 +8,8 @@ import type { Computer } from '../../lib/api';
 import { type, usePalette, radius } from '../../lib/theme';
 import { Pressable } from '../Press';
 
+const RETRIES = [2_000, 5_000, 12_000];
+
 /** An image Nova showed or read: fetched on demand, tapped open full screen. */
 export function ImageView({
   computer,
@@ -31,17 +33,26 @@ export function ImageView({
   const insets = useSafeAreaInsets();
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(false);
 
+  // A saved chat draws its images before the computer answers, so a first read
+  // can fail: it tries again a few times, and a tap on a failed one retries.
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     readImage(computer, image)
       .then((data) => live && setUri(data))
-      .catch(() => live && setFailed(true));
+      .catch(() => {
+        if (!live) return;
+        if (attempt < RETRIES.length) timer = setTimeout(() => setAttempt((n) => n + 1), RETRIES[attempt]);
+        else setFailed(true);
+      });
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
-  }, [computer, image]);
+  }, [computer, image, attempt]);
 
   const ratio = width && height ? width / height : 4 / 3;
   const box = thumb
@@ -54,15 +65,19 @@ export function ImageView({
     <View style={thumb ? null : styles.wrap}>
       <Pressable
         accessibilityRole="imagebutton"
-        accessibilityLabel={caption ? `Image ${caption}. Open full screen` : 'Image. Open full screen'}
-        disabled={!uri}
-        onPress={() => setOpen(true)}
+        accessibilityLabel={failed ? `Image${caption ? ` ${caption}` : ''} unavailable. Tap to try again` : caption ? `Image ${caption}. Open full screen` : 'Image. Open full screen'}
+        disabled={!uri && !failed}
+        onPress={() => {
+          if (uri) return setOpen(true);
+          setFailed(false);
+          setAttempt(0);
+        }}
         style={[box, styles.frame, { borderColor: palette.line, backgroundColor: palette.screen }]}
       >
         {uri ? (
           <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
         ) : failed ? (
-          <Text style={[type.meta, styles.center, { color: palette.muted }]}>Image unavailable</Text>
+          <Text style={[type.meta, styles.center, { color: palette.muted }]}>{'Image unavailable\nTap to try again'}</Text>
         ) : (
           <ActivityIndicator color={palette.accent} />
         )}
