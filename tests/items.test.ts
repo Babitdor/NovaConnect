@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffLines, emptyTranscript, fromMessage, imagePath, matchCommands, withImageReads, merge, numberedDiff, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
+import { diffLines, emptyTranscript, fromMessage, imagePath, matchCommands, withImageReads, merge, numberedDiff, rowsOf, skillName, skillText, toolCounts, toolRunTitle, toolSummary, toolTitle } from '../src/lib/items.ts';
 
 test('NovaCode changes merge by id, in creation order, and deletions remove', () => {
   let t = merge(emptyTranscript(), [
@@ -146,4 +146,15 @@ test('image reads show after their run of tools, once per path, and never for a 
   assert.deepEqual(out.map((i) => i.id), ['t1', 't2', 't3', 't1:image', 'm', 't4', 't5']);
   const image = out[3];
   assert.ok(image.kind === 'image' && image.image === 'desk:task1:a.png' && image.compact);
+});
+
+test('a skill load stands alone in the chat, named, with Nova\'s header dropped', () => {
+  const tool = (id: string, label: string, input: string) => ({ id, kind: 'tool' as const, label, input, ok: true });
+  const rows = rowsOf([tool('a', 'Read', '{}'), tool('s', 'skills_load', '{"name":"ponytail"}'), tool('b', 'Bash', '{}'), tool('c', 'Bash', '{}')]);
+  assert.deepEqual(rows.map((row) => ('tools' in row ? `run:${row.tools.length}` : row.item.id)), ['a', 's', 'run:2']);
+  assert.equal(skillName({ ...tool('x', 'Skill', '{"skill":"pdf"}') }), 'pdf');
+  assert.equal(skillName({ ...tool('x', 'Builder · skills_load', 'oops') }), 'skill');
+  assert.equal(skillName({ ...tool('x', 'shown label', '{"name":"n"}'), name: 'skills_load' }), 'n');
+  assert.equal(skillName(tool('x', 'read_file', '{"name":"n"}')), null);
+  assert.equal(skillText('Skill: ponytail\nPath: /s/SKILL.md\n\n# Ponytail\nBe lazy.'), '# Ponytail\nBe lazy.');
 });

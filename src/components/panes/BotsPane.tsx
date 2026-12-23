@@ -27,7 +27,7 @@ import {
   setAutoApprove,
   talkToBot,
 } from '../../lib/bots';
-import type { Bot, Interrupt, InterruptReply, Roster } from '../../lib/bots';
+import type { Bot, Interrupt, InterruptReply, Roster, RowsPage } from '../../lib/bots';
 import { emptyView, fold } from '../../lib/botView';
 import type { Card, View as BotView } from '../../lib/botView';
 import { rowsOf, withImageReads } from '../../lib/items';
@@ -272,15 +272,19 @@ function BotChat({
   // ponytail: fold copies the item list per row, fine for hundreds of rows.
   const pullOnce = useCallback(async () => {
     try {
-      let offset: number | null = count.current;
+      // Every page first, then one fold: drawing page by page replayed the whole
+      // chat on each launch, a few rows at a time.
+      const start = count.current;
+      const got: RowsPage['rows'] = [];
+      let offset: number | null = start;
       while (offset != null) {
-        const page = await botRows(computer, bot.id, offset);
+        const page: RowsPage = await botRows(computer, bot.id, offset);
         if (page.generation != null && page.generation !== bot.generation) return; // a new chat: the pane remounts
-        const start: number = offset;
-        if (page.rows.length) setView((current) => page.rows.reduce((v, entry, i) => fold(v, entry, start + i), current));
-        count.current = start + page.rows.length;
+        got.push(...page.rows);
         offset = page.nextOffset;
       }
+      if (got.length) setView((current) => got.reduce((v, entry, i) => fold(v, entry, start + i), current));
+      count.current = start + got.length;
       setInterrupt(await botInterrupt(computer, bot.id));
       setLoaded(true);
     } catch (err) {
@@ -687,7 +691,8 @@ function BotDrawer({
                       {b.kind === 'room' ? `Group · ${b.members.length} members` : b.label || b.description || 'Bot'}
                     </Text>
                   </View>
-                  {needsYou(b.id) ? <Chip label="needs you" tone="proof" /> : working ? <Chip label="working" tone="live" /> : null}
+                  {/* Chip pins itself to the top (alignSelf); the wrapper is what the row centres. */}
+                  <View>{needsYou(b.id) ? <Chip label="needs you" tone="proof" /> : working ? <Chip label="working" tone="live" /> : null}</View>
                   <IconButton icon="more-vertical" label={`Actions for ${b.name}`} bordered={false} tone="muted" onPress={() => setActing(acting === b.id ? null : b.id)} />
                 </Pressable>
                 {acting === b.id ? (

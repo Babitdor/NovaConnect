@@ -399,7 +399,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
     return (
       <KeyboardScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Field label="Name" value={editing.name} editable={editing.kind === 'skill' || !editing.previous} onChange={(name) => setEditing({ ...editing, name })} />
-        {editing.kind === 'skill' ? <Field label="When to use it" value={editing.description} onChange={(description) => setEditing({ ...editing, description })} /> : null}
+        {editing.kind === 'skill' ? <Field label="When to use it" value={editing.description} multiline onChange={(description) => setEditing({ ...editing, description })} /> : null}
         <Field label={editing.kind === 'skill' ? 'Steps' : 'Note'} value={editing.body} multiline tall onChange={(body) => setEditing({ ...editing, body })} />
         <Problem text={note} />
         <View style={shared.actions}>

@@ -250,7 +250,27 @@ export type ToolItem = Extract<Item, { kind: 'tool' }>;
 /** What the list draws: an item, or a run of consecutive tool calls folded into one row. */
 export type Row = { key: string; index: number; item: Item } | { key: string; index: number; tools: ToolItem[] };
 
-/** Folds runs of two or more consecutive tool calls into one collapsible row. */
+/**
+ * The skill a tool call loaded (Nova's skills_load, Claude Code's Skill), else
+ * null. NovaDesk's crews prefix the speaker ("Builder · skills_load").
+ */
+export function skillName(tool: ToolItem): string | null {
+  const name = (tool.name ?? tool.label).split(' · ').pop();
+  if (name !== 'skills_load' && name !== 'Skill') return null;
+  try {
+    const args = JSON.parse(tool.input || '');
+    const skill = args?.name ?? args?.skill;
+    if (typeof skill === 'string' && skill) return skill;
+  } catch {
+    // not JSON: still a skill, just unnamed
+  }
+  return 'skill';
+}
+
+/** A skill load's output without Nova's "Skill:" and "Path:" header lines. */
+export const skillText = (output: string) => output.replace(/^Skill: [^\n]*\n(?:Path: [^\n]*\n)?\n?/, '');
+
+/** Folds runs of two or more consecutive tool calls into one collapsible row; a skill load stands alone. */
 export function rowsOf(items: Item[]): Row[] {
   const rows: Row[] = [];
   let run: { index: number; tools: ToolItem[] } | null = null;
@@ -261,7 +281,7 @@ export function rowsOf(items: Item[]): Row[] {
     run = null;
   };
   items.forEach((item, index) => {
-    if (item.kind === 'tool') {
+    if (item.kind === 'tool' && !skillName(item)) {
       if (!run) run = { index, tools: [] };
       run.tools.push(item);
       return;

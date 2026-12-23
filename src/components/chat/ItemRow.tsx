@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readItem } from '../../lib/api';
 import type { Computer } from '../../lib/api';
-import { numberedDiff, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolTitle } from '../../lib/items';
+import { numberedDiff, skillName, skillText, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolTitle } from '../../lib/items';
 import type { Item, ToolItem, ToolKind } from '../../lib/items';
 import { useAppear, useReducedMotion } from '../../lib/motion';
 import { fonts, type, usePalette, radius } from '../../lib/theme';
@@ -43,9 +43,11 @@ function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props
     case 'thinking':
       body = <ThinkingBlock item={item} />;
       break;
-    case 'tool':
-      body = <ToolLine item={item} computer={computer} taskId={taskId} />;
+    case 'tool': {
+      const skill = skillName(item);
+      body = skill ? <SkillLine item={item} name={skill} computer={computer} taskId={taskId} /> : <ToolLine item={item} computer={computer} taskId={taskId} />;
       break;
+    }
     case 'todos':
       body = <TodoCard item={item} />;
       break;
@@ -268,6 +270,49 @@ function ToolLine({ item, computer, taskId }: { item: ToolItem; computer: Comput
       />
       <Panel open={open} onClose={() => setOpen(false)} title={title}>
         <ToolEntry item={item} computer={computer} taskId={taskId} last />
+      </Panel>
+    </>
+  );
+}
+
+/** A loaded skill: "Loaded skill · name", and the skill's text in the panel. */
+function SkillLine({ item, name, computer, taskId }: { item: ToolItem; name: string; computer: Computer; taskId: string }) {
+  const palette = usePalette();
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState<string | null>(null);
+  const failed = item.ok === false;
+  const text = skillText(full ?? item.output ?? '').trim();
+  // Claude Code's Skill tool answers "Launching skill: …" and hands the text to
+  // the model directly, so there may be nothing more to show.
+  const thin = !text || /^Launching skill/i.test(text);
+  const show = () => {
+    setOpen(true);
+    // NovaCode and NovaDesk clip long output for the phone; a bot chat has no task to ask.
+    if (item.truncated && taskId && full === null) readItem(computer, taskId, item.id).then(setFull, () => setFull(item.output ?? ''));
+  };
+  return (
+    <>
+      <SummaryLine
+        icon="book-open"
+        text={`Loaded skill · ${name}`}
+        label={`Loaded skill ${name}${item.running ? ', loading' : failed ? ', failed' : ''}. Show the skill`}
+        running={item.running}
+        failed={failed}
+        onPress={show}
+      />
+      <Panel open={open} onClose={() => setOpen(false)} title={name}>
+        {failed ? (
+          <Text selectable style={[styles.code, { color: palette.proof }]}>{text || 'The skill could not be loaded.'}</Text>
+        ) : thin ? (
+          <Text style={[type.small, { color: palette.muted }]}>
+            {`${text ? `${text}. ` : ''}This harness loaded the skill's text straight into the agent, so it isn't in the chat.`}
+          </Text>
+        ) : (
+          <Markdown text={text} />
+        )}
+        {item.truncated && (full === null || !taskId) ? (
+          <Text style={[type.meta, { color: palette.muted }]}>{taskId ? 'Loading the rest…' : 'Shortened for the phone.'}</Text>
+        ) : null}
       </Panel>
     </>
   );
