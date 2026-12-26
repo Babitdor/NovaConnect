@@ -24,6 +24,7 @@ import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
+import { approvalIcon } from './Modes';
 
 export type Attachment = { uri: string; base64: string };
 export type SendMode = 'send' | 'steer' | 'queue';
@@ -75,9 +76,12 @@ type Props = {
   /** The session's modes; with none (a Bot, or an older computer) there is no pill. */
   modes?: Mode[];
   onModes?: () => void;
+  /** How the agent asks before it acts (the hand button); none on an older computer. */
+  approval?: Mode;
+  onApproval?: () => void;
 };
 
-export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onStop, shortcuts = [], modes = [], onModes }: Props) {
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onStop, shortcuts = [], modes = [], onModes, approval, onApproval }: Props) {
   const palette = usePalette();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
@@ -338,6 +342,13 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
                   Haptics.selectionAsync().catch(() => {});
                   setDeskMode((value) => (value === 'queue' ? 'steer' : 'queue'));
                 }}
+              />
+            ) : null}
+            {approval ? (
+              <Round
+                icon={approvalIcon(approval.value)}
+                label={`Permissions: ${approval.options?.find((o) => o.id === approval.value)?.label ?? 'unknown'}. Change`}
+                onPress={() => onApproval?.()}
               />
             ) : null}
             {!modes.length ? null : running ? (

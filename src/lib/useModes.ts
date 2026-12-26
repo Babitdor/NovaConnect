@@ -33,8 +33,9 @@ export function useModes(computer: Computer, taskId: string, running: boolean) {
   usePoll(load, running ? POLL_MS : POLL_MS / 2);
 
   const change = useCallback(
-    async (mode: Mode, value: boolean | string) => {
-      if (busy.current) return;
+    /** True once the computer took the change. */
+    async (mode: Mode, value: boolean | string): Promise<boolean> => {
+      if (busy.current) return false;
       busy.current = true;
       const mine = ++latest.current;
       const put = (to: boolean | string) => setModes((list) => list.map((m) => (m.id === mode.id ? { ...m, value: to } : m)));
@@ -44,9 +45,11 @@ export function useModes(computer: Computer, taskId: string, running: boolean) {
       try {
         const next = await setMode(computer, taskId, mode.id, value);
         if (mine === latest.current) setModes(next);
+        return true;
       } catch (err) {
         put(mode.value);
         setError(err instanceof Error ? err.message : String(err));
+        return false;
       } finally {
         busy.current = false;
         setChanging('');

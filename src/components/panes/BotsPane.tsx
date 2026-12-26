@@ -44,6 +44,8 @@ import { onOpened, taken } from '../../lib/notify';
 import { CallScreen } from './CallScreen';
 import { Markdown } from '../Markdown';
 import { Composer } from '../chat/Composer';
+import { ApprovalSheet } from '../chat/Modes';
+import type { Mode } from '../../lib/modes';
 import type { Attachment } from '../chat/Composer';
 import { ItemRow, ToolGroup } from '../chat/ItemRow';
 import { Working } from '../chat/Working';
@@ -140,12 +142,6 @@ export function BotsPane({ computers }: { computers: Computer[] }) {
               {bot.kind === 'agent' ? (
                 <>
                   <IconButton icon="phone" label="Call this bot" onPress={() => setCall(true)} />
-                  <IconButton
-                    icon="shield"
-                    label="Auto-approve this bot's tool and app requests"
-                    selected={!!bot.autoApprove}
-                    onPress={() => setAutoApprove(computer, bot, !bot.autoApprove).then(load, fail)}
-                  />
                 </>
               ) : null}
               <IconButton icon="more-horizontal" label="Bot details" onPress={() => setPanel(true)} />
@@ -224,6 +220,12 @@ function spoken(text: string): string {
     .trim();
 }
 
+// A bot has only an on/off auto-approve, so its hand button offers two of the four.
+const BOT_APPROVAL = [
+  { id: 'manual', label: 'Manual', detail: "Ask before this bot's tool and app requests run." },
+  { id: 'auto', label: 'Auto', detail: "Approve this bot's tool and app requests automatically." },
+];
+
 function BotChat({
   computer,
   bot,
@@ -243,6 +245,10 @@ function BotChat({
 }) {
   const palette = usePalette();
   const keyboard = useKeyboardHeight();
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [savingApproval, setSavingApproval] = useState(false);
+  const approval: Mode | undefined =
+    bot.kind === 'agent' ? { id: 'approval', label: 'Permissions', scope: 'session', value: bot.autoApprove ? 'auto' : 'manual', options: BOT_APPROVAL } : undefined;
   // The chat as last seen draws first; cards (approvals, questions) only come live.
   const cacheKey = `${computer.id}.bot.${bot.id}.${bot.generation}`;
   const [view, setView] = useState<BotView>(() => ({ ...emptyView(), items: readCache<BotView['items']>(cacheKey) ?? [] }));
@@ -453,7 +459,33 @@ function BotChat({
       ))}
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
       {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} onHeard={onHeard} onEnd={onEndCall} /> : null}
-      <Composer host="bot" running={running} commands={[]} busy={sending} keyboardOpen={keyboard > 0} onSend={deliver} onStop={() => act(cancelBot(computer, bot.id))} />
+      <Composer
+        host="bot"
+        running={running}
+        commands={[]}
+        busy={sending}
+        keyboardOpen={keyboard > 0}
+        onSend={deliver}
+        onStop={() => act(cancelBot(computer, bot.id))}
+        approval={approval}
+        onApproval={() => {
+          Haptics.selectionAsync().catch(() => {});
+          setApprovalOpen(true);
+        }}
+      />
+      <ApprovalSheet
+        open={approvalOpen}
+        mode={approval}
+        changing={savingApproval}
+        error=""
+        onChange={async (_mode, value) => {
+          setSavingApproval(true);
+          await act(setAutoApprove(computer, bot, value === 'auto'));
+          setSavingApproval(false);
+          setApprovalOpen(false);
+        }}
+        onClose={() => setApprovalOpen(false)}
+      />
     </View>
   );
 }

@@ -33,7 +33,7 @@ import { Icon } from '../Icon';
 import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
-import { ModesSheet } from './Modes';
+import { ApprovalSheet, ModesSheet } from './Modes';
 import { AskCard } from './AskCard';
 import { ItemRow, ToolGroup } from './ItemRow';
 import { Working } from './Working';
@@ -73,6 +73,10 @@ export function Conversation({
   const { keepAwake } = useTheme();
   const modes = useModes(computer, taskId, running);
   const [modesOpen, setModesOpen] = useState(false);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  // The approval choice has its own hand button; the Modes sheet holds the rest.
+  const approval = modes.modes.find((mode) => mode.id === 'approval' && mode.options);
+  const otherModes = useMemo(() => modes.modes.filter((mode) => mode !== approval), [modes.modes, approval]);
   const reasoning = usePref('reasoning');
   const shortcuts = usePref('shortcuts');
 
@@ -340,7 +344,14 @@ export function Conversation({
         onTranscribe={host === 'desk' ? (audio) => transcribe(computer, audio) : undefined}
         onStop={stop}
         shortcuts={!shortcuts ? [] : host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
-        modes={modes.modes}
+        modes={otherModes}
+        approval={approval}
+        onApproval={() => {
+          Haptics.selectionAsync().catch(() => {});
+          modes.clearError();
+          void modes.load();
+          setApprovalOpen(true);
+        }}
         onModes={() => {
           Haptics.selectionAsync().catch(() => {});
           modes.clearError();
@@ -348,7 +359,13 @@ export function Conversation({
           setModesOpen(true);
         }}
       />
-      <ModesSheet open={modesOpen} modes={modes.modes} changing={modes.changing} error={modes.error} onChange={modes.change} onClose={() => setModesOpen(false)} />
+      <ApprovalSheet open={approvalOpen} mode={approval} changing={!!modes.changing} error={modes.error}
+        onChange={async (mode, value) => {
+          if (await modes.change(mode, value)) setApprovalOpen(false);
+        }}
+        onClose={() => setApprovalOpen(false)}
+      />
+      <ModesSheet open={modesOpen} modes={otherModes} changing={modes.changing} error={modes.error} onChange={modes.change} onClose={() => setModesOpen(false)} />
       <FolderSheet
         open={!!folderFor}
         projects={projects}
