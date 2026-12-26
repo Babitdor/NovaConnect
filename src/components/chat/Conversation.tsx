@@ -34,7 +34,7 @@ import { Button, Chip } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
 import { ApprovalSheet, ModesSheet } from './Modes';
-import { AskCard } from './AskCard';
+import { AskCards } from './AskCard';
 import { ItemRow, ToolGroup } from './ItemRow';
 import { Working } from './Working';
 import { Sheet } from '../Sheet';
@@ -239,8 +239,8 @@ export function Conversation({
   const renderRow = useCallback(
     ({ item: row }: { item: Row }) => {
       const strike = strikeFrom !== null && row.index >= strikeFrom;
-      return 'tools' in row ? (
-        <ToolGroup tools={row.tools} computer={computer} taskId={taskId} strike={strike} />
+      return 'steps' in row ? (
+        <ToolGroup steps={row.steps} computer={computer} taskId={taskId} strike={strike} />
       ) : (
         <ItemRow item={row.item} computer={computer} taskId={taskId} strike={strike} onAnswer={answerQuestion} />
       );
@@ -296,22 +296,19 @@ export function Conversation({
           </Pressable>
         ) : null}
       </View>
-      {questions.map((question) => (
-        <AskCard
-          key={question.id}
-          question={question}
-          onAnswer={async (answer) => {
-            setSendError('');
-            try {
-              await answerAsk(computer, taskId, question.id, answer);
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-              await refresh();
-            } catch (err) {
-              setSendError(err instanceof Error ? err.message : String(err));
-            }
-          }}
-        />
-      ))}
+      <AskCards
+        questions={questions}
+        onAnswer={async (question, answer) => {
+          setSendError('');
+          try {
+            await answerAsk(computer, taskId, question.id, answer);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            await refresh();
+          } catch (err) {
+            setSendError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
       {approvals.map((approval) => (
         <View key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
           <Chip label={approval.title || 'Approval needed'} strike />

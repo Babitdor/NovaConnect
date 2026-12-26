@@ -166,5 +166,7 @@ const styles = StyleSheet.create({
   pre: { borderRadius: radius.field, overflow: 'hidden', borderWidth: 1, padding: 10, gap: 4 },
   lang: { opacity: 0.9 },
   item: { flexDirection: 'row', gap: 8 },
-  flex: { flex: 1 },
+  // Not flex: 1. A zero basis lets a shrink-wrapped bubble measure the text narrower
+  // than it lays out, so a long list spills past the bubble's border.
+  flex: { flexShrink: 1 },
 });

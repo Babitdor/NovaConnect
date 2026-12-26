@@ -53,11 +53,30 @@ test('runs of tool calls fold into one row; single calls stay as they are', asyn
     { id: '6', kind: 'tool', label: 'cat', ok: true },
   ];
   const rows = rowsOf(items);
-  assert.deepEqual(rows.map((r) => ('tools' in r ? r.tools.map((t) => t.id) : r.item.id)), ['1', ['2', '3', '4'], '5', '6']);
+  assert.deepEqual(rows.map((r) => ('steps' in r ? r.steps.map((t) => t.id) : r.item.id)), ['1', ['2', '3', '4'], '5', '6']);
   assert.equal(rows[1].index, 1);
-  const summary = toolRunSummary((rows[1] as any).tools);
+  const summary = toolRunSummary((rows[1] as any).steps);
   assert.deepEqual(summary, { running: true, failed: 1, text: 'pytest', seconds: 1.7 });
-  assert.equal(toolRunSummary((rows[1] as any).tools.slice(0, 2)).text, '2 done · 1 failed');
+  assert.equal(toolRunSummary((rows[1] as any).steps.slice(0, 2)).text, '2 done · 1 failed');
+});
+
+test('reasoning between tool calls folds into the run; reasoning alone stays', async () => {
+  const { rowsOf, toolsOf } = await import('../src/lib/items.ts');
+  const think = (id: string) => ({ id, kind: 'thinking' as const, text: 'hmm' });
+  const tool = (id: string) => ({ id, kind: 'tool' as const, label: 'eval', ok: true });
+  const rows = rowsOf([
+    { id: 'u', kind: 'user', text: 'go' },
+    think('t1'), tool('a'), think('t2'), tool('b'), think('t3'),
+    { id: 'r', kind: 'assistant', text: 'done' },
+    think('t4'),
+    { id: 'r2', kind: 'assistant', text: 'more' },
+    think('t5'), tool('c'),
+  ]);
+  assert.deepEqual(rows.map((r) => ('steps' in r ? r.steps.map((s) => s.id) : r.item.id)), ['u', ['t1', 'a', 't2', 'b', 't3'], 'r', 't4', 'r2', ['t5', 'c']]);
+  assert.deepEqual(toolsOf((rows[1] as any).steps).map((t) => t.id), ['a', 'b']);
+  // A run with no tool call unfolds, each step keeping its own place.
+  const alone = rowsOf([think('x'), think('y'), { id: 'z', kind: 'assistant', text: '' }]);
+  assert.deepEqual(alone.map((r) => [r.key, r.index]), [['x', 0], ['y', 1], ['z', 2]]);
 });
 
 test('elapsed time reads as m:ss, or h:mm:ss past an hour', async () => {
@@ -151,7 +170,7 @@ test('image reads show after their run of tools, once per path, and never for a 
 test('a skill load stands alone in the chat, named, with Nova\'s header dropped', () => {
   const tool = (id: string, label: string, input: string) => ({ id, kind: 'tool' as const, label, input, ok: true });
   const rows = rowsOf([tool('a', 'Read', '{}'), tool('s', 'skills_load', '{"name":"ponytail"}'), tool('b', 'Bash', '{}'), tool('c', 'Bash', '{}')]);
-  assert.deepEqual(rows.map((row) => ('tools' in row ? `run:${row.tools.length}` : row.item.id)), ['a', 's', 'run:2']);
+  assert.deepEqual(rows.map((row) => ('steps' in row ? `run:${row.steps.length}` : row.item.id)), ['a', 's', 'run:2']);
   assert.equal(skillName({ ...tool('x', 'Skill', '{"skill":"pdf"}') }), 'pdf');
   assert.equal(skillName({ ...tool('x', 'Builder · skills_load', 'oops') }), 'skill');
   assert.equal(skillName({ ...tool('x', 'shown label', '{"name":"n"}'), name: 'skills_load' }), 'n');

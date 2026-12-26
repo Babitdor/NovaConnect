@@ -6,8 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readItem } from '../../lib/api';
 import type { Computer } from '../../lib/api';
-import { numberedDiff, skillName, skillText, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolTitle } from '../../lib/items';
-import type { Item, ToolItem, ToolKind } from '../../lib/items';
+import { numberedDiff, skillName, skillText, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolsOf, toolTitle } from '../../lib/items';
+import type { Item, Step, ThinkingItem, ToolItem, ToolKind } from '../../lib/items';
 import { useAppear, useReducedMotion } from '../../lib/motion';
 import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { Icon } from '../Icon';
@@ -91,9 +91,15 @@ function useCopy(text: string) {
   return { copied, copy };
 }
 
+/** A sent prompt taller than this opens folded, with a toggle to read all of it. */
+const FOLD = 240;
+
 function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>; computer: Computer }) {
   const palette = usePalette();
   const { copied, copy } = useCopy(item.text);
+  const [tall, setTall] = useState(false);
+  const [open, setOpen] = useState(false);
+  const folded = tall && !open;
   const label = item.via === 'terminal' ? 'YOU · TERMINAL' : item.steered ? 'YOU · STEER' : item.voice ? 'YOU · VOICE' : 'YOU';
   return (
     <Pressable
@@ -113,7 +119,28 @@ function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>;
           ))}
         </View>
       ) : null}
-      {item.text ? <Markdown text={item.text} /> : null}
+      {item.text ? (
+        <View style={folded ? styles.folded : null}>
+          {/* Measured at full height inside the clip; a fold that hid only a line or two is not worth one. */}
+          <View onLayout={(event) => setTall(event.nativeEvent.layout.height > FOLD * 1.25)}>
+            <Markdown text={item.text} />
+          </View>
+        </View>
+      ) : null}
+      {tall ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={open ? 'Show less of this message' : 'Show the whole message'}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            setOpen((value) => !value);
+          }}
+          style={styles.showMore}
+        >
+          <Text style={[type.chip, { color: palette.accent }]}>{open ? 'SHOW LESS' : 'SHOW MORE'}</Text>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.accent} />
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 }
@@ -318,29 +345,67 @@ function SkillLine({ item, name, computer, taskId }: { item: ToolItem; name: str
   );
 }
 
-/** A run of tool calls in the chat: one line in words, every call in the panel. */
-function ToolGroupView({ tools, computer, taskId, strike = false }: { tools: ToolItem[]; computer: Computer; taskId: string; strike?: boolean }) {
+/** A run of steps in the chat: one line in words, every tool call and its reasoning in the panel. */
+function ToolGroupView({ steps, computer, taskId, strike = false }: { steps: Step[]; computer: Computer; taskId: string; strike?: boolean }) {
   const motion = useAppear(strike);
   const [open, setOpen] = useState(false);
+  const tools = toolsOf(steps);
   const summary = toolRunSummary(tools);
   const running = tools.find((tool) => tool.running);
+  const thinking = steps.find((step): step is ThinkingItem => step.kind === 'thinking' && !!step.active);
   const title = toolRunTitle(tools);
   return (
     <Animated.View style={motion}>
       <SummaryLine
-        icon={KIND_ICON[toolKind(running ?? tools[tools.length - 1])]}
-        text={running ? toolTitle(running) : title}
+        icon={running ? KIND_ICON[toolKind(running)] : thinking ? 'cpu' : KIND_ICON[toolKind(tools[tools.length - 1])]}
+        text={running ? toolTitle(running) : thinking ? 'Thinking' : title}
         label={`${tools.length} tool calls. ${title}`}
-        running={summary.running}
+        running={summary.running || !!thinking}
+        failed={!running && !thinking && summary.failed > 0}
         counts={toolCounts(tools)}
         onPress={() => setOpen(true)}
       />
       <Panel open={open} onClose={() => setOpen(false)} title={title}>
-        {tools.map((tool, index) => (
-          <ToolEntry key={tool.id} item={tool} computer={computer} taskId={taskId} last={index === tools.length - 1} />
-        ))}
+        {steps.map((step, index) =>
+          step.kind === 'tool' ? (
+            <ToolEntry key={step.id} item={step} computer={computer} taskId={taskId} last={index === steps.length - 1} />
+          ) : (
+            <ThoughtEntry key={step.id} item={step} last={index === steps.length - 1} />
+          ),
+        )}
       </Panel>
     </Animated.View>
+  );
+}
+
+/** Reasoning between tool calls, on the panel's timeline: closed, as it is long. */
+function ThoughtEntry({ item, last }: { item: ThinkingItem; last: boolean }) {
+  const palette = usePalette();
+  const [open, setOpen] = useState(false);
+  const text = item.text.trim();
+  return (
+    <View style={styles.entry}>
+      <View style={styles.rail}>
+        <View style={styles.railIcon}>
+          {item.active ? <ActivityIndicator size="small" color={palette.accent} /> : <Icon name="cpu" size={20} color={palette.muted} />}
+        </View>
+        {!last ? <View style={[styles.railLine, { backgroundColor: palette.line }]} /> : null}
+      </View>
+      <View style={styles.entryMain}>
+        <Pressable accessibilityRole="button" accessibilityLabel={item.active ? 'Thinking. Show reasoning' : 'Reasoning. Show'} accessibilityState={{ expanded: open }} disabled={!text} onPress={() => setOpen((value) => !value)} style={styles.entryHead}>
+          <Text numberOfLines={open ? undefined : 2} style={[type.small, styles.shrink, { color: palette.muted }]}>
+            {open || !text ? (item.active ? 'Thinking' : 'Reasoned') : text.split('\n')[0]}
+          </Text>
+          <View style={styles.grow} />
+          {text ? <Icon name={open ? 'chevron-down' : 'chevron-right'} size={18} color={palette.muted} /> : null}
+        </Pressable>
+        {open ? (
+          <Text selectable style={[styles.thought, { color: palette.ink }]}>
+            {text}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
@@ -585,6 +650,8 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   user: { borderRadius: radius.plate, alignSelf: 'flex-end', maxWidth: '88%', borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  folded: { maxHeight: FOLD, overflow: 'hidden' },
+  showMore: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, minHeight: 44 },
   assistant: { borderRadius: radius.plate, borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   caret: { width: 8, height: 14 },
   shrink: { flexShrink: 1 },

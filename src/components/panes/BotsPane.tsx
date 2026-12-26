@@ -422,8 +422,8 @@ function BotChat({
 
   const renderRow = useCallback(
     ({ item: row }: { item: Row }) =>
-      'tools' in row ? (
-        <ToolGroup tools={row.tools} computer={computer} taskId="" />
+      'steps' in row ? (
+        <ToolGroup steps={row.steps} computer={computer} taskId="" />
       ) : (
         <ItemRow item={row.item} computer={computer} taskId="" onAnswer={(text) => void deliver(text, { images: [] })} />
       ),

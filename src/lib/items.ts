@@ -247,8 +247,12 @@ export function matchCommands<T extends { command: string; description: string }
 }
 
 export type ToolItem = Extract<Item, { kind: 'tool' }>;
-/** What the list draws: an item, or a run of consecutive tool calls folded into one row. */
-export type Row = { key: string; index: number; item: Item } | { key: string; index: number; tools: ToolItem[] };
+export type ThinkingItem = Extract<Item, { kind: 'thinking' }>;
+/** One step of the agent's work between replies: a tool call or its reasoning. */
+export type Step = ToolItem | ThinkingItem;
+export const toolsOf = (steps: Step[]) => steps.filter((step): step is ToolItem => step.kind === 'tool');
+/** What the list draws: an item, or a run of consecutive steps folded into one row. */
+export type Row = { key: string; index: number; item: Item } | { key: string; index: number; steps: Step[] };
 
 /**
  * The skill a tool call loaded (Nova's skills_load, Claude Code's Skill), else
@@ -270,20 +274,25 @@ export function skillName(tool: ToolItem): string | null {
 /** A skill load's output without Nova's "Skill:" and "Path:" header lines. */
 export const skillText = (output: string) => output.replace(/^Skill: [^\n]*\n(?:Path: [^\n]*\n)?\n?/, '');
 
-/** Folds runs of two or more consecutive tool calls into one collapsible row; a skill load stands alone. */
+/**
+ * Folds a run of consecutive steps (tool calls and the reasoning between them) into
+ * one collapsible row, once it holds two or more steps and at least one tool call.
+ * Reasoning on its own, and a skill load, stand alone.
+ */
 export function rowsOf(items: Item[]): Row[] {
   const rows: Row[] = [];
-  let run: { index: number; tools: ToolItem[] } | null = null;
+  let run: { index: number; steps: Step[] } | null = null;
   const flush = () => {
     if (!run) return;
-    if (run.tools.length > 1) rows.push({ key: `tools-${run.tools[0].id}`, index: run.index, tools: run.tools });
-    else rows.push({ key: run.tools[0].id, index: run.index, item: run.tools[0] });
+    const { index, steps } = run;
+    if (steps.length > 1 && steps.some((step) => step.kind === 'tool')) rows.push({ key: `steps-${steps[0].id}`, index, steps });
+    else steps.forEach((step, i) => rows.push({ key: step.id, index: index + i, item: step }));
     run = null;
   };
   items.forEach((item, index) => {
-    if (item.kind === 'tool' && !skillName(item)) {
-      if (!run) run = { index, tools: [] };
-      run.tools.push(item);
+    if (item.kind === 'thinking' || (item.kind === 'tool' && !skillName(item))) {
+      if (!run) run = { index, steps: [] };
+      run.steps.push(item);
       return;
     }
     flush();
