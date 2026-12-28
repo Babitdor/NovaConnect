@@ -76,6 +76,8 @@ Two tabs in the header, one per kind of computer:
   - Streaming replies (Markdown with headings, lists, code and coloured diffs).
   - Collapsible thinking.
   - Tool calls with their input, output (the full output on request) and edits as diffs.
+  - Layouts NovaDesk's agents compose (OpenUI): charts, tables, cards, forms and choice
+    buttons in one reply. Charts draw as bars.
   - The plan as a todo card, subagents with live progress, and Team mode's messages
     between agents.
   - Images Nova shows or reads, which open full screen.

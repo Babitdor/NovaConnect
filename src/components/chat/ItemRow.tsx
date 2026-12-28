@@ -14,6 +14,7 @@ import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Sheet } from '../Sheet';
 import { Markdown } from '../Markdown';
+import { SendReply } from '../../lib/sendReply';
 import { Chip } from '../ui';
 import { ImageView } from './ImageView';
 import { Pressable } from '../Press';
@@ -23,7 +24,7 @@ type Props = {
   computer: Computer;
   taskId: string;
   strike?: boolean;
-  onAnswer?: (text: string) => void;
+  onAnswer?: (text: string) => void | Promise<boolean>;
 };
 
 /**
@@ -38,7 +39,7 @@ function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props
       body = <UserBubble item={item} computer={computer} />;
       break;
     case 'assistant':
-      body = <AssistantBlock item={item} />;
+      body = <AssistantBlock item={item} taskId={taskId} onAnswer={onAnswer} />;
       break;
     case 'thinking':
       body = <ThinkingBlock item={item} />;
@@ -145,7 +146,7 @@ function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>;
   );
 }
 
-function AssistantBlock({ item }: { item: Extract<Item, { kind: 'assistant' }> }) {
+function AssistantBlock({ item, taskId, onAnswer }: { item: Extract<Item, { kind: 'assistant' }>; taskId: string; onAnswer?: Props['onAnswer'] }) {
   const palette = usePalette();
   const { copied, copy } = useCopy(item.text);
   return (
@@ -159,7 +160,9 @@ function AssistantBlock({ item }: { item: Extract<Item, { kind: 'assistant' }> }
         <Text style={[type.chip, { color: palette.accent }]}>{(item.author || 'Nova').toUpperCase()}</Text>
         {copied ? <Chip label="Copied" tone="live" strike /> : item.streaming ? <Caret /> : null}
       </View>
-      <Markdown text={withoutImages(item.text)} />
+      <SendReply value={onAnswer ?? null}>
+        <Markdown id={`${taskId}:${item.id}`} text={withoutImages(item.text)} />
+      </SendReply>
     </Pressable>
   );
 }

@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { OpenUIBlock } from './OpenUIBlock';
 import { usePref } from '../lib/prefs';
 import { TEXT_SIZES } from '../lib/prefsShape';
 import { fonts, type, usePalette, radius } from '../lib/theme';
@@ -12,7 +13,7 @@ import { fonts, type, usePalette, radius } from '../lib/theme';
  */
 
 type Block =
-  | { kind: 'code'; text: string; lang: string }
+  | { kind: 'code'; text: string; lang: string; open?: boolean }
   | { kind: 'heading'; text: string; level: number }
   | { kind: 'item'; text: string; marker: string; depth: number }
   | { kind: 'para'; text: string };
@@ -32,7 +33,8 @@ export function parseBlocks(source: string): Block[] {
       flush();
       const body: string[] = [];
       for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) body.push(lines[i]);
-      blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[2] });
+      // No closing fence yet: the block is still being written.
+      blocks.push({ kind: 'code', text: body.join('\n'), lang: fence[2], ...(i >= lines.length && { open: true }) });
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
@@ -83,7 +85,7 @@ function Inline({ text, color, scale }: { text: string; color: string; scale: nu
   );
 }
 
-export function Markdown({ text, color }: { text?: string; color?: string }) {
+export function Markdown({ text, color, id = '' }: { text?: string; color?: string; id?: string }) {
   const palette = usePalette();
   const ink = color ?? palette.ink;
   const scale = TEXT_SIZES[usePref('textSize')];
@@ -93,8 +95,8 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
     <View style={styles.doc}>
       {parseBlocks(String(text ?? '')).map((block, i) => {
         switch (block.kind) {
-          case 'code':
-            return (
+          case 'code': {
+            const source = (
               <View key={i} style={[styles.pre, { backgroundColor: palette.screen, borderColor: palette.line }]}>
                 {block.lang ? (
                   <Text style={[type.chip, styles.lang, { color: palette.accent }]}>{block.lang.toUpperCase()}</Text>
@@ -121,6 +123,9 @@ export function Markdown({ text, color }: { text?: string; color?: string }) {
                 )}
               </View>
             );
+            if (block.lang !== 'openui-lang') return source;
+            return <OpenUIBlock key={i} id={`${id}:${i}`} source={block.text} streaming={!!block.open} fallback={source} markdown={(inner) => <Markdown text={inner} color={color} />} />;
+          }
           case 'heading':
             return (
               <Text
