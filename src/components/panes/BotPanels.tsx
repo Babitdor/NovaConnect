@@ -19,7 +19,6 @@ import {
   library,
   listApps,
   memory,
-  readLibraryFile,
   runRoutine,
   saveBot,
   saveMemory,
@@ -32,17 +31,16 @@ import {
   startComputer,
   voices,
 } from '../../lib/bots';
-import { filesIn, libraryRows } from '../../lib/library';
+import { fileType, filesIn, libraryRows, savedWhen } from '../../lib/library';
 import type { App, Bot, Frame, LibraryFile, Note, PolicyMode, Roster, Routine, RoutineSpec, ScreenStatus, Skill } from '../../lib/bots';
-import { b64d } from '../../lib/crypto';
 import { type, usePalette, radius } from '../../lib/theme';
 import { usePoll } from '../../lib/usePoll';
-import { Markdown } from '../Markdown';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Button, Chip, IconButton } from '../ui';
 import { Small, styles as shared } from './BotsPane';
 import { Pressable } from '../Press';
+import { fileSize, FilePreview, KIND_ICON } from './FilePreview';
 
 type Tab = 'screen' | 'work' | 'files' | 'apps';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -346,10 +344,6 @@ function WorkTab({ computer, bot, roster, onChanged }: { computer: Computer; bot
   );
 }
 
-const TEXT_FILE = /\.(txt|md|markdown|json|csv|tsv|log|ya?ml|toml|xml|html?|css|js|ts|tsx|jsx|py|rs|sh|ini|env)$/i;
-const IMAGE_FILE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
-const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
-
 /** A copy of `set` with `name` added, or taken out if it was there. */
 function toggled(set: ReadonlySet<string>, name: string): Set<string> {
   const next = new Set(set);
@@ -365,7 +359,7 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [notes, setNotes] = useState<Note[]>([]);
   const [skillList, setSkills] = useState<Skill[]>([]);
-  const [open, setOpen] = useState<{ name: string; text?: string; image?: string } | null>(null);
+  const [open, setOpen] = useState<LibraryFile | null>(null);
   const [editing, setEditing] = useState<{ kind: 'note' | 'skill'; previous?: string; name: string; description: string; body: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -377,15 +371,6 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   // The bot saves files while it works; the list keeps up.
   usePoll(async () => void (await act(load())), 10000);
 
-  const view = async (file: LibraryFile) => {
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    if (!IMAGE_FILE[ext] && !TEXT_FILE.test(file.name)) return setOpen({ name: file.name, text: 'Open this file in NovaDesk.' });
-    await act(
-      readLibraryFile(computer, bot.id, file.name).then((data) =>
-        setOpen(IMAGE_FILE[ext] ? { name: file.name, image: `data:${IMAGE_FILE[ext]};base64,${data}` } : { name: file.name, text: new TextDecoder().decode(b64d(data)) }),
-      ),
-    );
-  };
   const save = async () => {
     if (!editing) return;
     const work =
@@ -411,16 +396,16 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
   }
   if (open) {
     return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
-        <View style={shared.titleRow}>
-          <Text numberOfLines={1} style={[type.small, shared.grow, { color: palette.ink }]}>
-            {open.name}
-          </Text>
-          <Small label="Back" onPress={() => setOpen(null)} />
-        </View>
-        {open.image ? <Image source={{ uri: open.image }} style={styles.preview} contentFit="contain" /> : null}
-        {open.text != null ? (open.name.endsWith('.md') ? <Markdown text={open.text} /> : <Text selectable style={[type.meta, { color: palette.ink }]}>{open.text}</Text>) : null}
-      </ScrollView>
+      <FilePreview
+        computer={computer}
+        botId={bot.id}
+        file={open}
+        onClose={() => setOpen(null)}
+        onDeleted={() => {
+          setOpen(null);
+          void act(load());
+        }}
+      />
     );
   }
   return (
@@ -443,12 +428,23 @@ function FilesTab({ computer, bot }: { computer: Computer; bot: Bot }) {
             </Text>
           </Pressable>
         ) : (
-          <Pressable key={file.name} accessibilityRole="button" onPress={() => void view(file)} style={[styles.item, shared.titleRow, { borderColor: palette.line, marginLeft: depth * 14 }]}>
+          <Pressable
+            key={file.name}
+            accessibilityRole="button"
+            accessibilityHint="Opens a preview"
+            onPress={() => setOpen(file)}
+            style={[styles.item, shared.titleRow, { borderColor: palette.line, marginLeft: depth * 14 }]}
+          >
+            <View style={[styles.kind, { backgroundColor: palette.raised }]}>
+              <Icon name={KIND_ICON[fileType(file.name).kind]} size={18} color={palette.accent} />
+            </View>
             <View style={shared.grow}>
-              <Text numberOfLines={1} style={[type.small, { color: palette.ink }]}>
+              <Text numberOfLines={1} ellipsizeMode="middle" style={[type.small, { color: palette.ink }]}>
                 {label}
               </Text>
-              <Text style={[type.meta, { color: palette.muted }]}>{size(file.size)}</Text>
+              <Text numberOfLines={1} style={[type.meta, { color: palette.muted }]}>
+                {`${fileSize(file.size)} · ${savedWhen(file.modified)}`}
+              </Text>
             </View>
             <Small label="Delete" danger onPress={() => void act(deleteLibraryFile(computer, bot.id, file.name), load)} />
           </Pressable>
@@ -747,6 +743,6 @@ const styles = StyleSheet.create({
   body: { padding: 14, gap: 12 },
   gap: { gap: 6 },
   item: { borderWidth: 1, borderRadius: radius.field, padding: 12, gap: 6 },
-  preview: { width: '100%', aspectRatio: 1 },
+  kind: { width: 36, height: 36, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 2 },
 });

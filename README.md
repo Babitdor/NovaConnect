@@ -103,6 +103,13 @@ Two tabs in the header, one per kind of computer:
   plan approvals.
 - **While a turn runs,** choose Steer (into the running turn) or Queue (after it), or
   Stop it.
+- **A bot's files.** The Files tab lists what a bot saved, with its type and when.
+  - Images fit the screen and open full screen.
+  - Markdown reads formatted, CSV and TSV draw as a grid, JSON is laid out, and code shows
+    with line numbers and a wrap switch.
+  - Sound plays in a small player.
+  - Video, PDFs, office documents and archives open in an app on the phone that can show
+    them, and any file can be shared.
 
 **Usage.** A ring at the top right of the NovaCode and NovaDesk headers shows how full the
 context window is (or the fullest plan limit). Tap it for every plan: the 5-hour and weekly

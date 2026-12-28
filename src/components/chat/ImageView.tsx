@@ -97,7 +97,7 @@ const DISMISS_SPEED = 0.9; // px/ms
  * or down (unzoomed) it follows the finger, shrinks and lets the chat show
  * through, and a long or quick enough throw sends it off at the finger's speed.
  */
-function Viewer({ uri, open, onClose }: { uri: string; open: boolean; onClose: () => void }) {
+export function Viewer({ uri, open, onClose }: { uri: string; open: boolean; onClose: () => void }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
