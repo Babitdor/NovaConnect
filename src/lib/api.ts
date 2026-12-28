@@ -324,6 +324,21 @@ export const readModes = (p: Computer, taskId: string) => callTool<{ modes: unkn
 export const setMode = (p: Computer, taskId: string, id: string, value: boolean | string) =>
   callTool<{ modes: unknown }>(p, 'set_mode', { taskId, id, value }).then(modesOf);
 
+// What is left on each plan the computer can read, and the context window where it knows one.
+export type UsageWindow = { label: string; used: number; resetsAt: number | null };
+export type Plan = {
+  name: string;
+  windows: UsageWindow[];
+  note?: string;
+  lines?: string[];
+  /** NovaDesk: tokens and cost its local logs recorded over `days`. */
+  days?: number;
+  tokens?: { input: number; output: number; cacheRead: number };
+  cost?: number | null;
+};
+export type Usage = { plans: Plan[]; context?: { title: string; used: number; window: number } };
+export const readUsage = (p: Computer) => callTool<Usage>(p, 'read_usage');
+
 // NovaCode's background tasks: commands sent to the background with Ctrl+B, or started by the agent.
 export type Job = { id: string; command: string; status: string; exitCode: number | null; runtime: number; byAgent?: boolean };
 export const listJobs = (p: Computer) => callTool<{ jobs: Job[] }>(p, 'list_jobs').then((r) => r.jobs ?? []);

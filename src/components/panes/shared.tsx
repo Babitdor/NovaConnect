@@ -13,13 +13,13 @@ import { Icon } from '../Icon';
 import { Button, IconButton, LiveDot } from '../ui';
 import { Pressable } from '../Press';
 
-export type TabId = 'code' | 'desk' | 'bots';
+export type TabId = 'code' | 'desk' | 'bots' | 'usage';
 
 /** What a pane needs from the home screen: a way to switch tab, whether NovaBots exists, and the height the tab bar covers. */
 export const TabsContext = createContext<{ go: (tab: TabId) => void; bots: boolean; bar: number }>({ go: () => {}, bots: false, bar: 0 });
 
 /** Which saved computer a tab shows, remembered per tab. */
-export function useTabComputer(tab: 'code' | 'desk' | 'bots', computers: Computer[]) {
+export function useTabComputer(tab: TabId, computers: Computer[]) {
   const key = `novaconnect.tab.${tab}`;
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
