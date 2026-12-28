@@ -89,8 +89,8 @@ export function useConversation(
         const changes = await readChanges(computer, taskId, rev.current);
         if (keyRef.current !== mine) return;
         rev.current = changes.rev;
-        // The first read is the whole chat: it replaces the cached copy rather than merging into it.
-        next = merge(first ? emptyTranscript() : current.current, changes.items, { sortByRev: true });
+        // The first read, and the first after a /clear, is the whole chat: it replaces what the phone holds.
+        next = merge(first || changes.cleared ? emptyTranscript() : current.current, changes.items, { sortByRev: true });
         page = changes;
       } else {
         // NovaDesk pages by position: re-read the tail, where streaming happens.

@@ -208,19 +208,26 @@ export type TaskPage = {
   approvals: Approval[];
 };
 
-/** NovaCode: everything that changed after `since`, following `more` to the end. */
+/**
+ * NovaCode: everything that changed after `since`, following `more` to the end.
+ * `cleared` says the chat was cleared (/clear) after `since`: the items are then
+ * the whole chat, and what the phone holds is gone.
+ */
 export async function readChanges(p: Computer, taskId: string, since: number) {
   let rev = since;
   const items: any[] = [];
   let page: any;
+  let cleared = false;
   do {
     page = await callTool<any>(p, 'read_task', { taskId, since: rev });
     items.push(...(page.items ?? []));
     rev = page.rev ?? rev;
+    if (typeof page.cleared === 'number' && page.cleared > since) cleared = true;
   } while (page.more);
   return {
     items,
     rev,
+    cleared,
     title: page.title as string | undefined,
     state: page.state as string | undefined,
     approvals: (page.approvals ?? []) as Approval[],

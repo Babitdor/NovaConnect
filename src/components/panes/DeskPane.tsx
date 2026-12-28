@@ -14,6 +14,7 @@ import { usePoll } from '../../lib/usePoll';
 import { onOpened, taken } from '../../lib/notify';
 import { Conversation } from '../chat/Conversation';
 import { Button, Chip, IconButton } from '../ui';
+import { UsageButton } from './UsageButton';
 import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
 import { Sheet } from '../Sheet';
 import { Pressable } from '../Press';
@@ -103,7 +104,12 @@ export function DeskPane({ computers }: { computers: Computer[] }) {
       <PaneBar
         title={task?.title || 'NovaDesk'}
         leading={<IconButton icon="menu" label="Tasks" onPress={() => setDrawer(true)} />}
-        actions={<IconButton icon="plus" label="New task" onPress={() => setComposing(true)} />}
+        actions={
+          <>
+            <UsageButton computer={computer} />
+            <IconButton icon="plus" label="New task" onPress={() => setComposing(true)} />
+          </>
+        }
       >
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>

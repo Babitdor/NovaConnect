@@ -14,6 +14,7 @@ import { Conversation } from '../chat/Conversation';
 import { Sheet } from '../Sheet';
 import { IconButton } from '../ui';
 import { NewSession } from './NewSession';
+import { UsageButton } from './UsageButton';
 import { ComputerChip, DrawerFoot, DrawerHead, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
 import { Pressable } from '../Press';
 
@@ -136,7 +137,12 @@ export function CodePane({ computers }: { computers: Computer[] }) {
       <PaneBar
         title="NovaCode"
         leading={<IconButton icon="menu" label="Sessions" dot={attention} onPress={() => setDrawer(true)} />}
-        actions={launch ? <IconButton icon="plus" label="New session" onPress={compose} /> : undefined}
+        actions={
+          <>
+            <UsageButton computer={computer} />
+            {launch ? <IconButton icon="plus" label="New session" onPress={compose} /> : null}
+          </>
+        }
       >
         <ComputerChip computer={computer} computers={computers} onChoose={choose} />
       </PaneBar>

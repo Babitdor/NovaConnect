@@ -104,10 +104,10 @@ Two tabs in the header, one per kind of computer:
 - **While a turn runs,** choose Steer (into the running turn) or Queue (after it), or
   Stop it.
 
-**Usage.** What is left on each plan the computer can read: the 5-hour and weekly limits
-with when they reset, the last week's tokens and cost, and the current session's context
-window. Pull to refresh. It needs a NovaCode or NovaDesk that reads usage; an older one
-says to update.
+**Usage.** A ring at the top right of the NovaCode and NovaDesk headers shows how full the
+context window is (or the fullest plan limit). Tap it for every plan: the 5-hour and weekly
+limits with when they reset, and the last week's tokens and cost. It needs a NovaCode or
+NovaDesk that reads usage; an older one says to update.
 
 **Everywhere.**
 

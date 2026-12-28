@@ -10,9 +10,8 @@ import type { IconName } from '../components/Icon';
 import { BotsPane } from '../components/panes/BotsPane';
 import { CodePane } from '../components/panes/CodePane';
 import { DeskPane } from '../components/panes/DeskPane';
-import { TabsContext } from '../components/panes/shared';
+import { PaneOn, TabsContext } from '../components/panes/shared';
 import type { TabId as Tab } from '../components/panes/shared';
-import { UsagePane } from '../components/panes/UsagePane';
 import { capabilitiesOf } from '../lib/api';
 import { onOpened, registerPush, taken } from '../lib/notify';
 import { useSession } from '../lib/session';
@@ -27,7 +26,6 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'code', label: 'NovaCode', icon: 'terminal' },
   { id: 'desk', label: 'NovaDesk', icon: 'monitor' },
   { id: 'bots', label: 'NovaBots', icon: 'message-circle' },
-  { id: 'usage', label: 'Usage', icon: 'pie-chart' },
 ];
 const KEY = 'novaconnect.tab';
 const PAD = 28;
@@ -51,7 +49,7 @@ function Pane({ on, children }: { on: boolean; children: ReactNode }) {
   }, [on, reduced, rise, fade]);
   return (
     <Animated.View style={[styles.fill, !on && styles.hidden, { opacity: fade, transform: [{ translateY: rise }] }]}>
-      {children}
+      <PaneOn.Provider value={on}>{children}</PaneOn.Provider>
     </Animated.View>
   );
 }
@@ -95,7 +93,7 @@ export default function Home() {
 
   useEffect(() => {
     getItem(KEY)
-      .then((saved) => setTab(saved === 'desk' || saved === 'code' || saved === 'bots' || saved === 'usage' ? saved : null))
+      .then((saved) => setTab(saved === 'desk' || saved === 'code' || saved === 'bots' ? saved : null))
       .catch(() => setTab(null));
   }, []);
 
@@ -147,11 +145,6 @@ export default function Home() {
             <BotsPane computers={desk} />
           </Pane>
         ) : null}
-        {shown('usage') ? (
-          <Pane on={active === 'usage'}>
-            <UsagePane computers={computers} on={active === 'usage'} />
-          </Pane>
-        ) : null}
         {!computers.length ? <Text style={[type.small, styles.none, { color: palette.muted, marginBottom: bar }]}>No computers paired yet.</Text> : null}
         {/* The keyboard takes the bar's place: the composer needs the room. */}
         {keyboard > 0 ? null : (
@@ -163,7 +156,7 @@ export default function Home() {
             {cell ? <Animated.View style={[styles.pill, { width: pillWidth, backgroundColor: palette.raised, transform: [{ translateX: pill }] }]} /> : null}
             {tabs.map(({ id, label, icon }) => {
               const on = id === active;
-              const count = id === 'code' ? code.length : id === 'usage' ? computers.length : desk.length;
+              const count = id === 'code' ? code.length : desk.length;
               return (
                 <Pressable
                   key={id}
