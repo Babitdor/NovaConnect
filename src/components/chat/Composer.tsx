@@ -1,5 +1,4 @@
 import {
-  RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
@@ -20,6 +19,7 @@ import { activeModes } from '../../lib/modes';
 import type { Mode } from '../../lib/modes';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
+import { SPEECH_RECORDING } from '../../lib/speech';
 import { Grow, Strike } from '../ui';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
@@ -72,6 +72,8 @@ type Props = {
   onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; id: string }) => Promise<boolean>;
   /** Speech to text on the computer (NovaDesk): the words come back into the box. */
   onTranscribe?: (audio: string) => Promise<string>;
+  /** The microphone has opened: the computer can load its speech model while you talk. */
+  onListen?: () => void;
   onStop: () => void;
   shortcuts?: string[];
   /** The session's modes; with none (a Bot, or an older computer) there is no pill. */
@@ -82,7 +84,7 @@ type Props = {
   onApproval?: () => void;
 };
 
-export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onStop, shortcuts = [], modes = [], onModes, approval, onApproval }: Props) {
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onListen, onStop, shortcuts = [], modes = [], onModes, approval, onApproval }: Props) {
   const palette = usePalette();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
@@ -90,7 +92,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const [deskMode, setDeskMode] = useState<'steer' | 'queue'>('steer');
   const [note, setNote] = useState('');
   const [palette_, setPaletteOpen] = useState(false);
-  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const recorder = useAudioRecorder(SPEECH_RECORDING);
   const recording = useAudioRecorderState(recorder);
   const [levels, setLevels] = useState<number[]>([]);
   const [hearing, setHearing] = useState(false); // the computer is turning the recording into words
@@ -214,6 +216,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
     await recorder.prepareToRecordAsync();
     recorder.record();
+    onListen?.();
     meter.current = setInterval(() => {
       const db = recorder.getStatus().metering;
       setLevels((list) => [...list, level(db)].slice(-BARS));

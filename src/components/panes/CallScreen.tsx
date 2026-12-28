@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as Haptics from '../../lib/haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -7,6 +7,7 @@ import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../Icon';
+import { SPEECH_RECORDING } from '../../lib/speech';
 import { MIN_SPEECH_MS, startVad, stepVad } from '../../lib/vad';
 import type { Vad } from '../../lib/vad';
 import { fonts, type, usePalette } from '../../lib/theme';
@@ -29,6 +30,7 @@ export function CallScreen({
   speaking,
   problem,
   onHeard,
+  onListen,
   onEnd,
 }: {
   name: string;
@@ -37,11 +39,13 @@ export function CallScreen({
   speaking: boolean;
   problem: string;
   onHeard: (base64: string) => void;
+  /** Each time it starts listening: the computer can load its speech model while you talk. */
+  onListen?: () => void;
   onEnd: () => void;
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const recorder = useAudioRecorder(SPEECH_RECORDING);
   const level = useAudioRecorderState(recorder, METER_MS);
   const [muted, setMuted] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -62,6 +66,11 @@ export function CallScreen({
   const [round, setRound] = useState(0);
 
   const listening = !muted && !busy && !speaking && !denied;
+  // The latest onListen, read when a take starts: as a dependency, a new function each render would restart the take.
+  const listened = useRef(onListen);
+  useEffect(() => {
+    listened.current = onListen;
+  });
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -88,6 +97,7 @@ export function CallScreen({
         setHearing(false);
         recorder.record();
         recording.current = true;
+        listened.current?.();
       } catch {
         recording.current = false;
         setFault('The microphone could not start. Mute and unmute to try again.');

@@ -18,6 +18,7 @@ import {
   upload,
 } from '../../lib/api';
 import type { Approval, Command, Computer, Project } from '../../lib/api';
+import { warmVoice } from '../../lib/speech';
 import { afterSend } from '../../lib/afterSend';
 import { rowsOf, withImageReads, withTodos } from '../../lib/items';
 import type { Row } from '../../lib/items';
@@ -332,6 +333,7 @@ export function Conversation({
         keyboardOpen={keyboard > 0}
         onSend={deliver}
         onTranscribe={host === 'desk' ? (audio) => transcribe(computer, audio) : undefined}
+        onListen={() => warmVoice(computer, taskId)}
         onStop={stop}
         shortcuts={!shortcuts ? [] : host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}
         modes={otherModes}

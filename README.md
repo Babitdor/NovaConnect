@@ -89,7 +89,9 @@ Two tabs in the header, one per kind of computer:
   - Type `/` for every slash command and skill NovaCode offers, or open ⌘ ALL to search them.
   - Shortcuts for `/goal`, `/btw`, `/redirect`, `/compact` and `/model`.
   - Attach photos (camera or library) and record voice notes. Voice notes are
-    transcribed on the computer with the `voice` extra.
+    transcribed on the computer with the `voice` extra. The phone records at the
+    16 kHz mono speech models read, and the computer loads its model the moment
+    the microphone opens, so the words are ready when you stop.
   - While Nova works, a message steers it and Stop ends the turn.
 - **Updates.** Over the relay, the computer tells the phone when something changed, so
   updates arrive at once with no busy polling.
@@ -134,7 +136,9 @@ NovaDesk that reads usage; an older one says to update.
   connection is and is not.
 - **The boot press.** It states what is really happening, then opens the tabs.
 - **Connection.** Polling pauses in the background, and the relay connection reconnects
-  with backoff and resumes.
+  with backoff and resumes. Back in front after a while, the app asks the relay whether
+  the connection still lives before using it, replaces a dead one at once, and reads
+  whatever changed while it was away.
 
 ## Screenshots
 

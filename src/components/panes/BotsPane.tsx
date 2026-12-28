@@ -39,6 +39,7 @@ import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { usePoll } from '../../lib/usePoll';
 import { afterSend } from '../../lib/afterSend';
 import { pieces } from '../../lib/sentences';
+import { warmVoice } from '../../lib/speech';
 import { newId } from '../../lib/crypto';
 import { onOpened, taken } from '../../lib/notify';
 import { CallScreen } from './CallScreen';
@@ -458,7 +459,7 @@ function BotChat({
         <CardStrip key={card.id} card={card} bot={bot} computer={computer} act={act} onAnswer={(text) => void deliver(text, { images: [] })} />
       ))}
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
-      {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} onHeard={onHeard} onEnd={onEndCall} /> : null}
+      {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} onHeard={onHeard} onListen={() => warmVoice(computer)} onEnd={onEndCall} /> : null}
       <Composer
         host="bot"
         running={running}
@@ -466,6 +467,7 @@ function BotChat({
         busy={sending}
         keyboardOpen={keyboard > 0}
         onSend={deliver}
+        onListen={() => warmVoice(computer)}
         onStop={() => act(cancelBot(computer, bot.id))}
         approval={approval}
         onApproval={() => {

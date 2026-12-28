@@ -10,6 +10,8 @@ import {
   shared,
   unseal,
 } from './crypto';
+import { AppState } from 'react-native';
+
 import type { RelayLink } from './pairing';
 
 /**
@@ -29,6 +31,10 @@ const PING_MS = 25_000;
 const PONG_MS = 10_000;
 const CALL_MS = 20_000;
 const CONNECT_MS = 10_000;
+/** Away this long, a socket is asked whether it still lives before it is used. */
+const TRUST_AWAY_MS = 5_000;
+/** The relay answers a ping at once (its runtime does, without waking anything). */
+const WAKE_PONG_MS = 2_500;
 
 const socketUrl = (relay: string, hostId: string) =>
   `${relay.replace(/^http/i, 'ws').replace(/\/$/, '')}/v1/connect?host=${encodeURIComponent(hostId)}`;
@@ -58,6 +64,8 @@ export class RelayConnection {
   private events = new Set<(event: any) => void>();
   private ready: (() => void)[] = [];
   private closed = false;
+  /** Back from the background, waiting for the relay to answer before calls go out. */
+  private checking = false;
 
   constructor(
     private target: RelayTarget,
@@ -96,34 +104,81 @@ export class RelayConnection {
     ws.onerror = () => {
       this.error = `Cannot reach the relay at ${this.target.relay.replace(/^https?:\/\//, '')}.`;
     };
-    ws.onclose = (event) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.stopPinging();
-      this.hostOnline = false;
-      if (event.code === 4001) {
-        this.state = 'refused';
-        this.error = `${this.target.name} no longer accepts this phone. Pair it again.`;
-        this.failAll(new RelayRefused(this.error));
-        this.emit();
-        return;
-      }
-      this.failAll(new Error(this.error || 'The relay connection closed.'));
-      this.state = 'offline';
+    ws.onclose = (event) => this.lost(ws, event.code);
+  }
+
+  /** `ws` is gone: fail what waited on it and connect again, after `wait` or the backoff. */
+  private lost(ws: WebSocket, code: number, wait?: number) {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    this.checking = false;
+    this.stopPinging();
+    this.hostOnline = false;
+    if (code === 4001) {
+      this.state = 'refused';
+      this.error = `${this.target.name} no longer accepts this phone. Pair it again.`;
+      this.failAll(new RelayRefused(this.error));
       this.emit();
-      if (this.closed) return;
-      // A newer socket replaced this one (the app opened twice): back off for a minute.
-      const wait = event.code === 4000 ? 60_000 : this.backoff * (0.75 + Math.random() / 2);
-      if (Date.now() - this.openedAt > 30_000) this.backoff = 1000;
-      this.backoff = Math.min(this.backoff * 2, 30_000);
-      this.retry = setTimeout(() => this.connect(), wait);
-    };
+      return;
+    }
+    this.failAll(new Error(this.error || 'The relay connection closed.'));
+    this.state = 'offline';
+    this.emit();
+    if (this.closed) return;
+    // A newer socket replaced this one (the app opened twice): back off for a minute.
+    if (wait === undefined) wait = code === 4000 ? 60_000 : this.backoff * (0.75 + Math.random() / 2);
+    if (Date.now() - this.openedAt > 30_000) this.backoff = 1000;
+    this.backoff = Math.min(this.backoff * 2, 30_000);
+    this.retry = setTimeout(() => this.connect(), wait);
+  }
+
+  /**
+   * Gives up on a socket that stopped answering and connects again at once. A
+   * dead socket's close handshake never completes, and Android can hold its
+   * close event back for a minute, so the next socket does not wait for it.
+   */
+  private abandon(ws: WebSocket) {
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.close();
+    this.lost(ws, 1006, 0);
+  }
+
+  /**
+   * The app is in front again. Android stops the app's timers in the
+   * background, so no keep-alive went out, and a socket idle that long may have
+   * died quietly (a frozen app, a mobile network that forgot the connection)
+   * while still reading as open. After a short absence it is trusted; after a
+   * longer one it must answer a ping first, and calls wait for that answer
+   * instead of vanishing into a dead socket.
+   */
+  wake(awayMs: number) {
+    if (this.closed) return;
+    if (this.state === 'offline') {
+      if (this.retry) clearTimeout(this.retry);
+      this.backoff = 1000;
+      this.connect();
+      return;
+    }
+    const ws = this.ws;
+    if (this.state !== 'open' || !ws || awayMs < TRUST_AWAY_MS) return;
+    if (ws.readyState !== WebSocket.OPEN) return this.abandon(ws);
+    this.checking = true;
+    ws.send('ping');
+    if (this.pong) clearTimeout(this.pong);
+    this.pong = setTimeout(() => this.abandon(ws), WAKE_PONG_MS);
   }
 
   private receive(data: string) {
     if (this.pong) {
       clearTimeout(this.pong);
       this.pong = null;
+    }
+    if (this.checking) {
+      // Anything from the relay proves the socket lives: release the calls that waited.
+      this.checking = false;
+      for (const done of this.ready.splice(0)) done();
     }
     if (data === 'pong') return;
     let frame: any;
@@ -179,7 +234,7 @@ export class RelayConnection {
       const ws = this.ws;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       ws.send('ping');
-      this.pong = setTimeout(() => ws.close(), PONG_MS); // no answer: the socket is dead
+      this.pong = setTimeout(() => this.abandon(ws), PONG_MS); // no answer: the socket is dead
     }, PING_MS);
   }
 
@@ -206,7 +261,7 @@ export class RelayConnection {
   }
 
   private whenOpen(): Promise<void> {
-    if (this.state === 'open') return Promise.resolve();
+    if (this.state === 'open' && !this.checking) return Promise.resolve();
     if (this.state === 'refused') return Promise.reject(new RelayRefused(this.error));
     this.kick();
     return new Promise((resolve, reject) => {
@@ -258,6 +313,18 @@ export class RelayConnection {
 }
 
 const connections = new Map<string, RelayConnection>();
+
+// Every connection checks itself the moment the app is back in front.
+let awaySince = 0;
+AppState.addEventListener('change', (state) => {
+  if (state !== 'active') {
+    if (!awaySince) awaySince = Date.now();
+    return;
+  }
+  const away = awaySince ? Date.now() - awaySince : 0;
+  awaySince = 0;
+  for (const connection of connections.values()) connection.wake(away);
+});
 
 export function connectionFor(target: RelayTarget, identity: Identity): RelayConnection {
   const key = `${target.hostId}:${target.token}`;

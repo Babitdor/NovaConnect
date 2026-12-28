@@ -160,11 +160,22 @@ export function useConversation(
       const connection = connectionFor(computer, await getIdentity());
       if (gone) return;
       setPushed(true);
-      unsubscribe = connection.onEvent((event) => {
+      const stopEvents = connection.onEvent((event) => {
         const changed = event?.changed;
         if (changed && typeof changed === 'object' && taskId in changed && changed[taskId] === rev.current) return;
         refresh();
       });
+      // Pushes sent while the link was down never arrive: read what changed the moment it is back.
+      let down = connection.state !== 'open';
+      const stopState = connection.subscribe(() => {
+        const open = connection.state === 'open';
+        if (open && down) refresh();
+        down = !open;
+      });
+      unsubscribe = () => {
+        stopEvents();
+        stopState();
+      };
     })();
     return () => {
       gone = true;
