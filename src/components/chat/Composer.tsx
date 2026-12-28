@@ -20,6 +20,7 @@ import { activeModes } from '../../lib/modes';
 import type { Mode } from '../../lib/modes';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
+import { Grow, Strike } from '../ui';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Sheet } from '../Sheet';
@@ -231,7 +232,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   return (
     <View style={[styles.wrap, { paddingBottom: 8 }]}>
       {suggestions.length ? (
-        <View style={[styles.suggestions, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+        <Strike size="chip" style={[styles.suggestions, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {suggestions.map((command) => (
             <Pressable
               key={command.command}
@@ -246,7 +247,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               </Text>
             </Pressable>
           ))}
-        </View>
+        </Strike>
       ) : null}
 
       {!draft && !running && shortcuts.length ? (
@@ -267,27 +268,28 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
       {images.length ? (
         <View style={styles.attachments}>
           {images.map((image, index) => (
-            <Pressable
-              key={image.uri}
-              accessibilityRole="button"
-              accessibilityLabel="Remove photo"
-              onPress={() => setImages((list) => list.filter((_, i) => i !== index))}
-              style={[styles.attachment, { borderColor: palette.line }]}
-            >
-              <Image source={{ uri: image.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              <View style={[styles.remove, { backgroundColor: palette.ground }]}>
-                <Icon name="x" size={12} color={palette.accent} />
-              </View>
-            </Pressable>
+            <Strike key={image.uri} size="chip" index={index}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove photo"
+                onPress={() => setImages((list) => list.filter((_, i) => i !== index))}
+                style={[styles.attachment, { borderColor: palette.line }]}
+              >
+                <Image source={{ uri: image.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                <View style={[styles.remove, { backgroundColor: palette.ground }]}>
+                  <Icon name="x" size={12} color={palette.accent} />
+                </View>
+              </Pressable>
+            </Strike>
           ))}
         </View>
       ) : null}
 
       {menu ? (
-        <View style={[styles.menu, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+        <Strike size="chip" style={[styles.menu, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {Platform.OS !== 'web' ? <MenuButton label="Take a photo" onPress={() => pick(true)} /> : null}
           <MenuButton label="Choose photos" onPress={() => pick(false)} />
-        </View>
+        </Strike>
       ) : null}
 
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
@@ -392,8 +394,13 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               </Pressable>
             ) : null}
             <View style={styles.grow} />
-            {(code || bot || onTranscribe) && !canSend && !busy ? <Round icon="mic" label={onTranscribe ? 'Talk instead of typing' : 'Record a voice note'} onPress={toggleRecording} /> : null}
+            {(code || bot || onTranscribe) && !canSend && !busy ? (
+              <Grow>
+                <Round icon="mic" label={onTranscribe ? 'Talk instead of typing' : 'Record a voice note'} onPress={toggleRecording} />
+              </Grow>
+            ) : null}
             {canSend || busy || (!code && !bot && !running) ? (
+              <Grow on={canSend || busy}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={sendLabel}
@@ -405,6 +412,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
               >
                 {busy ? <ActivityIndicator color={palette.ground} /> : <Icon name="arrow-up" size={22} color={canSend ? palette.ground : palette.muted} />}
               </Pressable>
+              </Grow>
             ) : null}
             {running ? <Round icon="square" label="Stop Nova" onPress={onStop} /> : null}
           </View>

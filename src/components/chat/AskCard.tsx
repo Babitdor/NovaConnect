@@ -7,6 +7,8 @@ import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { Icon } from '../Icon';
 import { Markdown } from '../Markdown';
 import { Pressable } from '../Press';
+import { easeNextLayout, useReducedMotion } from '../../lib/motion';
+import { Grow, Pop, Strike } from '../ui';
 
 export type AskAnswer = { selected?: number[]; text?: string; skip?: boolean };
 
@@ -21,7 +23,12 @@ export function AskCards({ questions, onAnswer }: { questions: Question[]; onAns
   const [foldedFor, setFoldedFor] = useState('');
   const waiting = questions.map((q) => q.id).join(' ');
   const folded = !!foldedFor && foldedFor === waiting;
-  const setFolded = (fold: boolean) => setFoldedFor(fold ? waiting : '');
+  const reduced = useReducedMotion();
+  // Folding and opening ease between the card and the bar.
+  const setFolded = (fold: boolean) => {
+    easeNextLayout(reduced);
+    setFoldedFor(fold ? waiting : '');
+  };
   const count = questions.length;
   const at = Math.min(index, count - 1);
   if (!count) return null;
@@ -49,7 +56,7 @@ export function AskCards({ questions, onAnswer }: { questions: Question[]; onAns
     setIndex(Math.max(0, Math.min(count - 1, at + by)));
   };
   return (
-    <View accessibilityRole="alert" style={[styles.card, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+    <Strike accessibilityRole="alert" style={[styles.card, { borderColor: palette.line, backgroundColor: palette.panel }]}>
       <View style={styles.head}>
         {count > 1 ? (
           <>
@@ -73,7 +80,7 @@ export function AskCards({ questions, onAnswer }: { questions: Question[]; onAns
       </View>
       {/* Keyed, so a choice or a draft never carries over to the next question. */}
       <AskCard key={question.id} question={question} onAnswer={(answer) => onAnswer(question, answer)} />
-    </View>
+    </Strike>
   );
 }
 
@@ -121,11 +128,15 @@ function AskCard({ question, onAnswer }: { question: Question; onAnswer: (answer
               onPress={() => choose(index)}
               style={[styles.option, index ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.line } : null]}
             >
-              <View style={[styles.number, { backgroundColor: on ? palette.accent : palette.raised }]}>
+              <Pop on={on} style={[styles.number, { backgroundColor: on ? palette.accent : palette.raised }]}>
                 <Text style={[type.small, { color: on ? palette.ground : palette.ink }]}>{index + 1}</Text>
-              </View>
+              </Pop>
               <Text style={[type.body, styles.grow, { color: palette.ink }]}>{option}</Text>
-              {on ? <Icon name="check" size={22} color={palette.accent} /> : null}
+              {on ? (
+                <Grow>
+                  <Icon name="check" size={22} color={palette.accent} />
+                </Grow>
+              ) : null}
             </Pressable>
           );
         })}

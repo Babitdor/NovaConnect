@@ -1,12 +1,12 @@
 import * as Haptics from '../lib/haptics';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, StyleSheet, Switch, Text, View } from 'react-native';
-import type { StyleProp, ViewProps, ViewStyle } from 'react-native';
+import type { LayoutRectangle, StyleProp, ViewProps, ViewStyle } from 'react-native';
 
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
-import { usePop, useReducedMotion, useStrike } from '../lib/motion';
+import { INDICATOR, POP, useFloat, usePop, useReducedMotion, useSpringTo, useStrike } from '../lib/motion';
 import type { StrikeSize } from '../lib/motion';
 import { radius, type, usePalette } from '../lib/theme';
 import { Pressable } from './Press';
@@ -27,8 +27,28 @@ export function Strike({ index = 0, size = 'plate', style, children, ...rest }: 
 }
 
 /** Content that pops each time `on` turns true (a choice made, a toggle switched on). */
-export function Pop({ on, style, children }: { on: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+export function Pop({ on, style, onLayout, children }: { on: boolean; style?: StyleProp<ViewStyle>; onLayout?: ViewProps['onLayout']; children: ReactNode }) {
   const motion = usePop(on);
+  return (
+    <Animated.View onLayout={onLayout} style={[style, motion]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
+ * Content that grows in as it appears, past full size and back. With `on`
+ * false it sits a little smaller (a send button with nothing to send) and
+ * swells again when `on` turns true.
+ */
+export function Grow({ on = true, style, children }: { on?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const scale = useSpringTo(on ? 1 : 0.86, POP, 0.6);
+  return <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>;
+}
+
+/** Floats gently while it shows: an empty state waiting for something to happen. */
+export function Float({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const motion = useFloat();
   return <Animated.View style={[style, motion]}>{children}</Animated.View>;
 }
 
@@ -95,6 +115,7 @@ export function LiveDot({ state }: { state: 'live' | 'idle' | 'fault' }) {
   const color = state === 'live' ? palette.live : state === 'fault' ? palette.proof : palette.line;
   const [pulse] = useState(() => new Animated.Value(0));
   const breathing = state === 'live' && !reduced;
+  const pop = usePop(state === 'live'); // coming back online pops the dot
   useEffect(() => {
     if (!breathing) return;
     const animation = Animated.loop(
@@ -110,7 +131,7 @@ export function LiveDot({ state }: { state: 'live' | 'idle' | 'fault' }) {
     };
   }, [breathing, pulse]);
   return (
-    <View style={[styles.dot, { backgroundColor: color }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Animated.View style={[styles.dot, { backgroundColor: color }, pop]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {breathing ? (
         <Animated.View
           pointerEvents="none"
@@ -124,7 +145,7 @@ export function LiveDot({ state }: { state: 'live' | 'idle' | 'fault' }) {
           ]}
         />
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -294,12 +315,48 @@ export function Choices<T extends string>({
   onChange: (value: T) => void;
 }) {
   const palette = usePalette();
+  const reduced = useReducedMotion();
+  // Where each pill sits, so one highlight can slide between them (they wrap, so x and y).
+  const [boxes, setBoxes] = useState<Record<string, LayoutRectangle>>({});
+  const box = boxes[value];
+  const [at] = useState(() => new Animated.ValueXY());
+  const [size] = useState(() => new Animated.ValueXY());
+  const placed = useRef(false);
+  useEffect(() => {
+    if (!box) return;
+    const to = { x: box.x, y: box.y };
+    const extent = { x: box.width, y: box.height };
+    if (reduced || !placed.current) {
+      placed.current = true;
+      at.setValue(to);
+      size.setValue(extent);
+      return;
+    }
+    // Width and height cannot run on the native driver, so the highlight moves on JS.
+    const spring = { ...INDICATOR, useNativeDriver: false };
+    const animation = Animated.parallel([Animated.spring(at, { ...spring, toValue: to }), Animated.spring(size, { ...spring, toValue: extent })]);
+    animation.start();
+    return () => animation.stop();
+  }, [box, reduced, at, size]);
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.choices, { opacity: disabled ? 0.5 : 1 }]}>
+      {box ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.highlight, { backgroundColor: palette.accent, left: at.x, top: at.y, width: size.x, height: size.y }]}
+        />
+      ) : null}
       {options.map((option) => {
         const on = option.id === value;
         return (
-          <Pop key={option.id} on={on}>
+          <Pop
+            key={option.id}
+            on={on}
+            onLayout={(event) => {
+              const layout = event.nativeEvent.layout;
+              setBoxes((old) => ({ ...old, [option.id]: layout }));
+            }}
+          >
           <Pressable
             accessibilityRole="radio"
             accessibilityLabel={option.detail ? `${option.label}: ${option.detail}` : option.label}
@@ -310,7 +367,7 @@ export function Choices<T extends string>({
               Haptics.selectionAsync().catch(() => {});
               onChange(option.id);
             }}
-            style={[styles.choice, { borderColor: on ? palette.accent : palette.line, backgroundColor: on ? palette.accent : 'transparent' }]}
+            style={[styles.choice, { borderColor: on ? palette.accent : palette.line, backgroundColor: on && !box ? palette.accent : 'transparent' }]}
           >
             <Text style={[type.small, { color: on ? palette.ground : palette.ink }]}>{option.label}</Text>
           </Pressable>
@@ -338,6 +395,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  highlight: { position: 'absolute', borderRadius: radius.pill },
   choice: { minHeight: 44, paddingHorizontal: 16, borderWidth: 1, borderRadius: radius.pill, justifyContent: 'center' },
   headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
 });

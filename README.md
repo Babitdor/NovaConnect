@@ -116,6 +116,12 @@ NovaDesk that reads usage; an older one says to update.
 - **Sheets you can throw.** Every sheet and drawer drags from anywhere, stretches when
   pulled past open, ticks when letting go would close it, and keeps the finger's speed.
   A full-screen image swipes away up or down.
+- **Motion where you touch.** A sent message grows out of the send button and a reply
+  unfurls where the working dots were. Approve or Reject folds the card to its verdict.
+  Tool rows unfold and pop their icon when they finish, tabs slide the way you go, the
+  mode highlight slides between choices, and the computer chip shakes when it drops.
+  Pairing sweeps the viewfinder and blooms green when it works. Reduce motion (yours or
+  the phone's) keeps all of it still.
 - **Settings.** Pairing, removing a computer, the theme (System, Phosphor, Daylight, Neon,
   Amber, Midnight, Synth, Paper), keeping the screen on while Nova works, and what the
   connection is and is not.

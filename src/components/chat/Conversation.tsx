@@ -21,6 +21,7 @@ import type { Approval, Command, Computer, Project } from '../../lib/api';
 import { afterSend } from '../../lib/afterSend';
 import { rowsOf, withImageReads, withTodos } from '../../lib/items';
 import type { Row } from '../../lib/items';
+import { easeNextLayout, useReducedMotion } from '../../lib/motion';
 import { fonts, type, usePalette, useTheme, radius } from '../../lib/theme';
 import { useConversation } from '../../lib/useConversation';
 import { usePref } from '../../lib/prefs';
@@ -30,7 +31,7 @@ import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { Markdown } from '../Markdown';
 import { ActivityStrip } from './Activity';
 import { Icon } from '../Icon';
-import { Button, Chip, Strike } from '../ui';
+import { Button, Chip, Float, Grow, Strike } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
 import { ApprovalSheet, ModesSheet } from './Modes';
@@ -220,9 +221,12 @@ export function Conversation({
       try {
         await respondApproval(computer, taskId, approval.id, approve);
         Haptics.notificationAsync(approve ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(() => {});
-        await refresh();
+        // The card shows its verdict for a moment before the refresh takes it away.
+        setTimeout(() => void refresh(), 650);
+        return true;
       } catch (err) {
         setSendError(err instanceof Error ? err.message : String(err));
+        return false;
       } finally {
         setAnswering('');
       }
@@ -275,7 +279,9 @@ export function Conversation({
           ListEmptyComponent={
             loaded && !error ? (
               <View style={styles.empty}>
-                <Text style={[type.title, { color: palette.accent, textAlign: 'center' }]}>{empty.title}</Text>
+                <Float>
+                  <Text style={[type.title, { color: palette.accent, textAlign: 'center' }]}>{empty.title}</Text>
+                </Float>
                 <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>{empty.body}</Text>
               </View>
             ) : undefined
@@ -310,20 +316,7 @@ export function Conversation({
         }}
       />
       {approvals.map((approval) => (
-        <Strike key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
-          <Chip label={approval.title || 'Approval needed'} strike />
-          <ScrollView showsVerticalScrollIndicator={false} style={styles.approvalText} nestedScrollEnabled>
-            <Markdown text={approval.text || 'Nova wants to run a tool.'} />
-          </ScrollView>
-          <View style={styles.approvalActions}>
-            <View style={styles.grow}>
-              <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => decide(approval, false)} />
-            </View>
-            <View style={styles.grow}>
-              <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(approval, true)} />
-            </View>
-          </View>
-        </Strike>
+        <ApprovalCard key={approval.id} approval={approval} answering={answering} onDecide={(approve) => decide(approval, approve)} />
       ))}
       {sendError ? (
         <Text accessibilityRole="alert" style={[type.meta, styles.sendError, { color: palette.proof }]}>
@@ -375,6 +368,49 @@ export function Conversation({
         }}
       />
     </View>
+  );
+}
+
+/**
+ * A tool waiting for your say. Once answered it folds down to its verdict,
+ * a chip that pops in, and leaves with the next refresh.
+ */
+function ApprovalCard({ approval, answering, onDecide }: { approval: Approval; answering: string; onDecide: (approve: boolean) => Promise<boolean> }) {
+  const palette = usePalette();
+  const reduced = useReducedMotion();
+  const [verdict, setVerdict] = useState<boolean | null>(null);
+  const decide = async (approve: boolean) => {
+    if (!(await onDecide(approve))) return;
+    easeNextLayout(reduced);
+    setVerdict(approve);
+  };
+  if (verdict !== null) {
+    return (
+      <View accessibilityLiveRegion="polite" style={[styles.approval, styles.verdict, { borderColor: verdict ? palette.live : palette.proof, backgroundColor: palette.panel }]}>
+        <Grow style={styles.verdictMark}>
+          <Icon name={verdict ? 'check' : 'x'} size={18} color={verdict ? palette.live : palette.proof} />
+        </Grow>
+        <Text numberOfLines={1} style={[type.chip, styles.grow, { color: verdict ? palette.live : palette.proof }]}>
+          {`${verdict ? 'APPROVED' : 'REJECTED'} · ${(approval.title || 'the tool').toUpperCase()}`}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <Strike accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
+      <Chip label={approval.title || 'Approval needed'} strike />
+      <ScrollView showsVerticalScrollIndicator={false} style={styles.approvalText} nestedScrollEnabled>
+        <Markdown text={approval.text || 'Nova wants to run a tool.'} />
+      </ScrollView>
+      <View style={styles.approvalActions}>
+        <View style={styles.grow}>
+          <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => decide(false)} />
+        </View>
+        <View style={styles.grow}>
+          <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(true)} />
+        </View>
+      </View>
+    </Strike>
   );
 }
 
@@ -437,6 +473,8 @@ const styles = StyleSheet.create({
   approval: { borderRadius: radius.plate, borderWidth: 1, marginHorizontal: 12, marginBottom: 8, padding: 12, gap: 8 },
   approvalText: { maxHeight: 200 },
   approvalActions: { flexDirection: 'row', gap: 8 },
+  verdict: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 8 },
+  verdictMark: { width: 24, alignItems: 'center' },
   sendError: { paddingHorizontal: 14, paddingBottom: 4 },
   sheet: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, padding: 18, gap: 12, maxHeight: '75%' },
   folders: { flexGrow: 0 },

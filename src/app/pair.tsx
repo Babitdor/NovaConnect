@@ -5,6 +5,8 @@ import * as Haptics from '../lib/haptics';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Linking,
   Platform,
   StyleSheet,
@@ -12,9 +14,11 @@ import {
   View,
 } from 'react-native';
 
+import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { KeyboardScroll } from '../components/KeyboardScroll';
-import { Button, Chip, DieHeader, Plate } from '../components/ui';
+import { Button, Chip, DieHeader, Grow, Plate } from '../components/ui';
+import { useReducedMotion } from '../lib/motion';
 import { hostOf, initialize } from '../lib/api';
 import type { LocalComputer } from '../lib/api';
 import { newId } from '../lib/crypto';
@@ -47,6 +51,8 @@ export default function Pair() {
   // While the computer's owner confirms: the code to compare, and a way to give up.
   const [confirming, setConfirming] = useState<{ code: string; name: string; cancel: () => void } | null>(null);
   const handled = useRef(false);
+  const reduced = useReducedMotion();
+  const [paired, setPaired] = useState(false);
 
   const fail = useCallback((message: string, tone = Haptics.NotificationFeedbackType.Error) => {
     setStatus(message);
@@ -97,7 +103,12 @@ export default function Pair() {
           });
         }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        router.replace('/');
+        // The screen blooms green, then home opens.
+        if (reduced) router.replace('/');
+        else {
+          setPaired(true);
+          setTimeout(() => router.replace('/'), BLOOM_MS);
+        }
       } catch (err) {
         fail((err as Error).message);
       } finally {
@@ -105,7 +116,7 @@ export default function Pair() {
         setConfirming(null);
       }
     },
-    [add, fail],
+    [add, fail, reduced],
   );
 
   // Opened from a novaconnect://pair link (the phone's camera, or another app).
@@ -169,6 +180,7 @@ export default function Pair() {
                     barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                     onBarcodeScanned={busy ? undefined : onScan}
                   />
+                  {busy ? null : <ScanLine />}
                 </View>
                 {(['tl', 'tr', 'bl', 'br'] as const).map((corner) => (
                   <View key={corner} style={[styles.corner, styles[corner], { borderColor: palette.accent }]} />
@@ -214,6 +226,63 @@ export default function Pair() {
           </Text>
         ) : null}
       </KeyboardScroll>
+      {paired ? <Bloom /> : null}
+    </View>
+  );
+}
+
+const BLOOM_MS = 520;
+const CAMERA = 280;
+
+/** A line of light sweeping down the viewfinder while it looks for a code. */
+function ScanLine() {
+  const palette = usePalette();
+  const reduced = useReducedMotion();
+  const [sweep] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sweep, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [reduced, sweep]);
+  if (reduced) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.scan, { backgroundColor: palette.accent, transform: [{ translateY: sweep.interpolate({ inputRange: [0, 1], outputRange: [12, CAMERA - 14] }) }] }]}
+    />
+  );
+}
+
+/** Paired: a green disc blooms from the middle of the screen with a check at its heart. */
+function Bloom() {
+  const palette = usePalette();
+  const [grow] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const animation = Animated.timing(grow, { toValue: 1, duration: BLOOM_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [grow]);
+  return (
+    <View pointerEvents="none" style={styles.bloom} accessibilityLiveRegion="polite" accessibilityLabel="Paired">
+      <Animated.View
+        style={[
+          styles.disc,
+          {
+            backgroundColor: palette.live,
+            opacity: grow.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0, 0.95, 1] }),
+            transform: [{ scale: grow.interpolate({ inputRange: [0, 1], outputRange: [0.2, 24] }) }],
+          },
+        ]}
+      />
+      <Grow>
+        <Icon name="check" size={56} color={palette.ground} />
+      </Grow>
     </View>
   );
 }
@@ -222,7 +291,10 @@ const CORNER = 22;
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16 },
   mount: { padding: 8 },
-  camera: { height: 280, overflow: 'hidden' },
+  camera: { height: CAMERA, overflow: 'hidden' },
+  scan: { position: 'absolute', left: 12, right: 12, top: 0, height: 2, borderRadius: 1, opacity: 0.8 },
+  bloom: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  disc: { position: 'absolute', width: 80, height: 80, borderRadius: 40 },
   corner: { position: 'absolute', width: CORNER, height: CORNER },
   tl: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
   tr: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },

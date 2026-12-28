@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
-import { useReducedMotion } from '../../lib/motion';
+import { useReducedMotion, useStrike } from '../../lib/motion';
 import { fonts, type, usePalette } from '../../lib/theme';
 
 /** What the agent is "doing" while a turn runs; one shows at a time, in turn. */
@@ -27,6 +27,7 @@ export function Working({ elapsed }: { elapsed: string }) {
   const still = useReducedMotion();
   const [verb, setVerb] = useState(() => Math.floor(Math.random() * VERBS.length));
   const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0)));
+  const rise = useStrike('chip'); // it rises in as the turn starts
 
   useEffect(() => {
     if (still) return;
@@ -45,7 +46,7 @@ export function Working({ elapsed }: { elapsed: string }) {
   }, [still, dots]);
 
   return (
-    <View style={styles.row} accessibilityLabel={`Working${elapsed ? ` for ${elapsed}` : ''}`}>
+    <Animated.View style={[styles.row, rise]} accessibilityLabel={`Working${elapsed ? ` for ${elapsed}` : ''}`}>
       <View style={styles.dots}>
         {dots.map((dot, at) => (
           <Animated.View
@@ -68,7 +69,7 @@ export function Working({ elapsed }: { elapsed: string }) {
       </View>
       <Text style={[type.small, styles.grow, { color: palette.accent }]}>{still ? 'Working' : VERBS[verb]}…</Text>
       {elapsed ? <Text style={[type.meta, { color: palette.muted, fontFamily: fonts.monoMedium }]}>{elapsed}</Text> : null}
-    </View>
+    </Animated.View>
   );
 }
 

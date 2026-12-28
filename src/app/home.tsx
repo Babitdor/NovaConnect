@@ -1,8 +1,8 @@
 import * as Haptics from '../lib/haptics';
 import { Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
@@ -34,21 +34,34 @@ const PILL = 76;
 const TAB = 56;
 const TOP = 8;
 
-/** A pane that settles in when its tab opens: a short rise on an expressive spring (a small rebound), a fade on an effects spring. */
-function Pane({ on, children }: { on: boolean; children: ReactNode }) {
+/**
+ * A pane that settles in when its tab opens, on an expressive spring (a small
+ * rebound) with a fade on an effects spring. It slides in from the side you
+ * are heading to (`from` 1 is the right, -1 the left); with no direction (a
+ * notification opened it) it rises.
+ */
+function Pane({ on, from, children }: { on: boolean; from: number; children: ReactNode }) {
   const reduced = useReducedMotion();
   const [rise] = useState(() => new Animated.Value(0));
+  const [slide] = useState(() => new Animated.Value(0));
   const [fade] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (!on || reduced) return;
-    rise.setValue(14);
+    rise.setValue(from ? 0 : 14);
+    slide.setValue(from * 36);
     fade.setValue(0);
-    const animation = Animated.parallel([Animated.spring(rise, { toValue: 0, ...BOUNCE }), Animated.spring(fade, { toValue: 1, ...FADE })]);
+    const animation = Animated.parallel([
+      Animated.spring(rise, { toValue: 0, ...BOUNCE }),
+      Animated.spring(slide, { toValue: 0, ...BOUNCE }),
+      Animated.spring(fade, { toValue: 1, ...FADE }),
+    ]);
     animation.start();
     return () => animation.stop();
-  }, [on, reduced, rise, fade]);
+    // The direction is read when the tab opens; it never replays the slide by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, reduced, rise, slide, fade]);
   return (
-    <Animated.View style={[styles.fill, !on && styles.hidden, { opacity: fade, transform: [{ translateY: rise }] }]}>
+    <Animated.View style={[styles.fill, !on && styles.hidden, { opacity: fade, transform: [{ translateX: slide }, { translateY: rise }] }]}>
       <PaneOn.Provider value={on}>{children}</PaneOn.Provider>
     </Animated.View>
   );
@@ -63,6 +76,8 @@ export default function Home() {
   const [tab, setTab] = useState<Tab | null>(null);
   // A pane stays mounted once opened, so switching back keeps its place.
   const [visited, setVisited] = useState<Set<Tab>>(new Set());
+  // Which way the last tab change went: 1 rightwards, -1 leftwards, 0 not by the bar.
+  const [from, setFrom] = useState(0);
 
   const code = computers.filter((c) => c.host === 'NovaCode CLI');
   const desk = computers.filter((c) => c.host === 'NovaDesk');
@@ -84,6 +99,7 @@ export default function Home() {
       ready
         ? onOpened(({ computer, tab: next }) => {
             if (!computers.some((c) => c.id === computer)) return taken(); // forgotten since: nothing to open
+            setFrom(0);
             setTab(next);
             setItem(KEY, next).catch(() => {});
           })
@@ -104,6 +120,8 @@ export default function Home() {
 
   const choose = (next: Tab) => {
     Haptics.selectionAsync().catch(() => {});
+    const order = (id: Tab) => tabs.findIndex((t) => t.id === id);
+    setFrom(Math.sign(order(next) - order(active)));
     setVisited((seen) => new Set(seen).add(active));
     setTab(next);
     setItem(KEY, next).catch(() => {});
@@ -114,13 +132,26 @@ export default function Home() {
   const pillWidth = Math.min(cell, PILL);
   const reduced = useReducedMotion();
   const [pill] = useState(() => new Animated.Value(0));
+  // The pill stretches as it leaves for the next tab, then gathers itself there.
+  const [stretch] = useState(() => new Animated.Value(1));
+  const placed = useRef(false);
   const index = Math.max(0, tabs.findIndex((t) => t.id === active));
   useEffect(() => {
     if (!cell) return;
     const to = PAD + index * cell + (cell - pillWidth) / 2;
-    if (reduced) pill.setValue(to);
-    else Animated.spring(pill, { toValue: to, ...INDICATOR }).start();
-  }, [index, cell, pillWidth, reduced, pill]);
+    if (reduced || !placed.current) {
+      placed.current = true;
+      pill.setValue(to);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(pill, { toValue: to, ...INDICATOR }),
+      Animated.sequence([
+        Animated.timing(stretch, { toValue: 1.45, duration: 110, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.spring(stretch, { toValue: 1, ...INDICATOR }),
+      ]),
+    ]).start();
+  }, [index, cell, pillWidth, reduced, pill, stretch]);
   // The bar floats on the pane's own surface, which runs on beneath it; the pane keeps this much clear.
   const under = Math.max(insets.bottom, 10);
   const bar = keyboard > 0 ? 0 : TOP + TAB + under;
@@ -131,17 +162,17 @@ export default function Home() {
       <View style={[styles.fill, { backgroundColor: palette.ground }]}>
         <Stack.Screen options={{ headerShown: false }} />
         {shown('code') ? (
-          <Pane on={active === 'code'}>
+          <Pane on={active === 'code'} from={from}>
             <CodePane computers={code} />
           </Pane>
         ) : null}
         {shown('desk') ? (
-          <Pane on={active === 'desk'}>
+          <Pane on={active === 'desk'} from={from}>
             <DeskPane computers={desk} />
           </Pane>
         ) : null}
         {shown('bots') && desk.length ? (
-          <Pane on={active === 'bots'}>
+          <Pane on={active === 'bots'} from={from}>
             <BotsPane computers={desk} />
           </Pane>
         ) : null}
@@ -153,7 +184,7 @@ export default function Home() {
             onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
             style={[styles.tabbar, { paddingBottom: under }]}
           >
-            {cell ? <Animated.View style={[styles.pill, { width: pillWidth, backgroundColor: palette.raised, transform: [{ translateX: pill }] }]} /> : null}
+            {cell ? <Animated.View style={[styles.pill, { width: pillWidth, backgroundColor: palette.raised, transform: [{ translateX: pill }, { scaleX: stretch }] }]} /> : null}
             {tabs.map(({ id, label, icon }) => {
               const on = id === active;
               const count = id === 'code' ? code.length : desk.length;

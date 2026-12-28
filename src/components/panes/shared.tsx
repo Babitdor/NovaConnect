@@ -6,13 +6,13 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Computer } from '../../lib/api';
-import { POP, useReducedMotion } from '../../lib/motion';
+import { FADE, POP, useReducedMotion, useShake, useSpringTo } from '../../lib/motion';
 import { usePresence } from '../../lib/presence';
 import { useSession } from '../../lib/session';
 import { getItem, setItem } from '../../lib/storage';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { Icon } from '../Icon';
-import { Button, IconButton, LiveDot } from '../ui';
+import { Button, Float, IconButton, LiveDot } from '../ui';
 import { Pressable } from '../Press';
 
 export type TabId = 'code' | 'desk' | 'bots';
@@ -64,8 +64,12 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
           ? 'online'
           : 'offline'
     : 'local';
+  // Losing the computer shakes the chip and dims it; it brightens again on reconnect.
+  const lost = online === false && !first;
+  const shake = useShake(lost);
+  const dim = useSpringTo(lost ? 0.7 : 1, FADE);
   return (
-    <View>
+    <Animated.View style={[shake, { opacity: dim }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${computer.name}, ${label || 'connecting'}${computers.length > 1 ? '. Switch computer' : ''}`}
@@ -98,7 +102,7 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
           ))}
         </Menu>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -227,7 +231,9 @@ export function EmptyPane({ title, body }: { title: string; body: string }) {
       <View style={[styles.corner, { top: insets.top + 8 }]}>
         <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
-      <Text style={[type.headline, { color: palette.accent, textAlign: 'center' }]}>{title}</Text>
+      <Float>
+        <Text style={[type.headline, { color: palette.accent, textAlign: 'center' }]}>{title}</Text>
+      </Float>
       <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>{body}</Text>
       <Button label="Pair a computer" onPress={() => router.push('/pair')} />
     </View>

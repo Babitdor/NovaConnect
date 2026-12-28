@@ -1,21 +1,21 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from '../../lib/haptics';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readItem } from '../../lib/api';
 import type { Computer } from '../../lib/api';
 import { numberedDiff, skillName, skillText, toolCounts, toolKind, toolRunSummary, toolRunTitle, toolsOf, toolTitle } from '../../lib/items';
 import type { Item, Step, ThinkingItem, ToolItem, ToolKind } from '../../lib/items';
-import { useAppear, useReducedMotion } from '../../lib/motion';
+import { easeNextLayout, POP, useAppear, useReducedMotion, useSpringTo } from '../../lib/motion';
 import { fonts, type, usePalette, radius } from '../../lib/theme';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
 import { Sheet } from '../Sheet';
 import { Markdown } from '../Markdown';
 import { SendReply } from '../../lib/sendReply';
-import { Chip } from '../ui';
+import { Chip, Pop } from '../ui';
 import { ImageView } from './ImageView';
 import { Pressable } from '../Press';
 
@@ -28,11 +28,12 @@ type Props = {
 };
 
 /**
- * One transcript item, drawn natively. New items fade in on the fast effects
- * spring, with no slide or bounce, so a sent message lands in place; history is still.
+ * One transcript item, drawn natively. A message you send grows out of the
+ * send button, a reply unfurls from the top left, anything else fades in;
+ * history is still.
  */
 function ItemRowView({ item, computer, taskId, strike = false, onAnswer }: Props) {
-  const motion = useAppear(strike);
+  const motion = useAppear(strike, item.kind === 'user' ? 'right bottom' : item.kind === 'assistant' ? 'left top' : undefined);
   let body: React.ReactNode;
   switch (item.kind) {
     case 'user':
@@ -97,6 +98,7 @@ const FOLD = 240;
 
 function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>; computer: Computer }) {
   const palette = usePalette();
+  const reduced = useReducedMotion();
   const { copied, copy } = useCopy(item.text);
   const [tall, setTall] = useState(false);
   const [open, setOpen] = useState(false);
@@ -134,6 +136,7 @@ function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>;
           accessibilityLabel={open ? 'Show less of this message' : 'Show the whole message'}
           onPress={() => {
             Haptics.selectionAsync().catch(() => {});
+            easeNextLayout(reduced);
             setOpen((value) => !value);
           }}
           style={styles.showMore}
@@ -172,17 +175,33 @@ function withoutImages(text: string): string {
   return text.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** The writing caret while a reply streams; still under reduced motion. */
+/** The writing caret while a reply streams: it breathes rather than blinks; still under reduced motion. */
 function Caret() {
   const palette = usePalette();
   const reduced = useReducedMotion();
-  const [on, setOn] = useState(true);
+  const [glow] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (reduced) return;
-    const timer = setInterval(() => setOn((value) => !value), 530);
-    return () => clearInterval(timer);
-  }, [reduced]);
-  return <View accessibilityLabel="Writing" style={[styles.caret, { backgroundColor: on ? palette.accent : 'transparent' }]} />;
+    const half = (toValue: number) => Animated.timing(glow, { toValue, duration: 520, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
+    const animation = Animated.loop(Animated.sequence([half(0.15), half(1)]));
+    animation.start();
+    return () => {
+      animation.stop();
+      glow.setValue(1);
+    };
+  }, [reduced, glow]);
+  return <Animated.View accessibilityLabel="Writing" style={[styles.caret, { backgroundColor: palette.accent, opacity: glow }]} />;
+}
+
+/** A chevron that turns to point down when its row opens. */
+function Chevron({ open }: { open: boolean }) {
+  const palette = usePalette();
+  const turn = useSpringTo(open ? 1 : 0, POP);
+  return (
+    <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) }] }}>
+      <Icon name="chevron-right" size={18} color={palette.muted} />
+    </Animated.View>
+  );
 }
 
 // -- tools and reasoning: a quiet line in the chat, the detail in a panel ---------------------
@@ -228,9 +247,10 @@ function SummaryLine({
   const palette = usePalette();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens the details" onPress={onPress} style={styles.line}>
-      <View style={styles.glyph}>
+      {/* A finished step pops its icon in where the spinner was. */}
+      <Pop on={!running} style={styles.glyph}>
         {running ? <ActivityIndicator size="small" color={palette.muted} /> : <Icon name={failed ? 'x' : icon} size={16} color={failed ? palette.proof : palette.muted} />}
-      </View>
+      </Pop>
       <Text numberOfLines={1} style={[type.small, styles.shrink, { color: palette.muted }]}>
         {text}
       </Text>
@@ -384,6 +404,7 @@ function ToolGroupView({ steps, computer, taskId, strike = false }: { steps: Ste
 /** Reasoning between tool calls, on the panel's timeline: closed, as it is long. */
 function ThoughtEntry({ item, last }: { item: ThinkingItem; last: boolean }) {
   const palette = usePalette();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const text = item.text.trim();
   return (
@@ -395,12 +416,15 @@ function ThoughtEntry({ item, last }: { item: ThinkingItem; last: boolean }) {
         {!last ? <View style={[styles.railLine, { backgroundColor: palette.line }]} /> : null}
       </View>
       <View style={styles.entryMain}>
-        <Pressable accessibilityRole="button" accessibilityLabel={item.active ? 'Thinking. Show reasoning' : 'Reasoning. Show'} accessibilityState={{ expanded: open }} disabled={!text} onPress={() => setOpen((value) => !value)} style={styles.entryHead}>
+        <Pressable accessibilityRole="button" accessibilityLabel={item.active ? 'Thinking. Show reasoning' : 'Reasoning. Show'} accessibilityState={{ expanded: open }} disabled={!text} onPress={() => {
+            easeNextLayout(reduced);
+            setOpen((value) => !value);
+          }} style={styles.entryHead}>
           <Text numberOfLines={open ? undefined : 2} style={[type.small, styles.shrink, { color: palette.muted }]}>
             {open || !text ? (item.active ? 'Thinking' : 'Reasoned') : text.split('\n')[0]}
           </Text>
           <View style={styles.grow} />
-          {text ? <Icon name={open ? 'chevron-down' : 'chevron-right'} size={18} color={palette.muted} /> : null}
+          {text ? <Chevron open={open} /> : null}
         </Pressable>
         {open ? (
           <Text selectable style={[styles.thought, { color: palette.ink }]}>
@@ -420,6 +444,7 @@ export const ToolGroup = memo(ToolGroupView);
  */
 export function ToolEntry({ item, computer, taskId, last = true }: { item: ToolItem; computer: Computer; taskId: string; last?: boolean }) {
   const palette = usePalette();
+  const reduced = useReducedMotion();
   const expandable = !!(item.input || item.output || item.diff);
   const [open, setOpen] = useState(expandable);
   const [full, setFull] = useState<string | null>(null);
@@ -443,13 +468,13 @@ export function ToolEntry({ item, computer, taskId, last = true }: { item: ToolI
   return (
     <View style={styles.entry}>
       <View style={styles.rail}>
-        <View style={styles.railIcon}>
+        <Pop on={!running} style={styles.railIcon}>
           {running ? (
             <ActivityIndicator size="small" color={palette.accent} />
           ) : (
             <Icon name={failed ? 'x' : KIND_ICON[toolKind(item)]} size={20} color={failed ? palette.proof : palette.ink} />
           )}
-        </View>
+        </Pop>
         {!last ? <View style={[styles.railLine, { backgroundColor: palette.line }]} /> : null}
       </View>
       <View style={styles.entryMain}>
@@ -458,7 +483,10 @@ export function ToolEntry({ item, computer, taskId, last = true }: { item: ToolI
           accessibilityLabel={`${title}${running ? ', running' : failed ? ', failed' : ''}`}
           accessibilityState={{ expanded: open }}
           disabled={!expandable}
-          onPress={() => setOpen((value) => !value)}
+          onPress={() => {
+            easeNextLayout(reduced);
+            setOpen((value) => !value);
+          }}
           style={styles.entryHead}
         >
           <Text numberOfLines={2} style={[type.small, styles.shrink, { color: palette.ink }]}>
@@ -467,7 +495,7 @@ export function ToolEntry({ item, computer, taskId, last = true }: { item: ToolI
           <Counts {...toolCounts([item])} />
           {item.duration != null && !running ? <Text style={[type.meta, { color: palette.muted }]}>{`${item.duration}s`}</Text> : null}
           <View style={styles.grow} />
-          {expandable ? <Icon name={open ? 'chevron-down' : 'chevron-right'} size={18} color={palette.muted} /> : null}
+          {expandable ? <Chevron open={open} /> : null}
         </Pressable>
         {open ? (
           <View style={styles.entryBody}>

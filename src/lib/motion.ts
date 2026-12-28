@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, LayoutAnimation } from 'react-native';
 
 import { motionTokens, springOf } from './motionTokens';
 import type { MotionToken } from './motionTokens';
@@ -117,22 +117,99 @@ export function usePop(on: boolean) {
 }
 
 /**
- * A new chat message: opacity only, on the fast effects spring. No slide and
- * no bounce, so a sent message lands in place. Decided once at mount, like
- * useStrike, so a re-render (pending to confirmed) never replays it.
+ * A new chat message, decided once at mount like useStrike, so a re-render
+ * (pending to confirmed) never replays it. With no `from` it only fades in on
+ * the fast effects spring. A sent message grows out of the send button (`from`
+ * 'right bottom'); a reply unfurls from where the working dots were ('left top').
  */
-export function useAppear(enabled = true) {
+export function useAppear(enabled = true, from?: 'right bottom' | 'left top') {
   const reduced = useReducedMotion();
   const [appears] = useState(enabled);
   const [fade] = useState(() => new Animated.Value(appears ? 0 : 1));
+  const [grow] = useState(() => new Animated.Value(appears && from ? 0 : 1));
   useEffect(() => {
     if (!appears || reduced) {
       fade.setValue(1);
+      grow.setValue(1);
       return;
     }
-    const animation = Animated.spring(fade, { toValue: 1, ...FADE_FAST });
+    const animation = Animated.parallel([Animated.spring(fade, { toValue: 1, ...FADE_FAST }), Animated.spring(grow, { toValue: 1, ...BOUNCE })]);
     animation.start();
     return () => animation.stop();
-  }, [appears, reduced, fade]);
-  return { opacity: fade };
+  }, [appears, reduced, fade, grow]);
+  if (!from) return { opacity: fade };
+  const sent = from === 'right bottom';
+  return {
+    opacity: fade,
+    transformOrigin: from,
+    transform: [
+      { translateY: grow.interpolate({ inputRange: [0, 1], outputRange: [sent ? 28 : -6, 0] }) },
+      { scale: grow.interpolate({ inputRange: [0, 1], outputRange: [sent ? 0.8 : 0.94, 1] }) },
+    ],
+  };
+}
+
+/**
+ * A value that springs to `to` each time it changes; under reduced motion it
+ * jumps. `from` is where it starts on mount (it springs on from there), so a
+ * control can grow in as it appears.
+ */
+export function useSpringTo(to: number, config: Omit<Animated.SpringAnimationConfig, 'toValue'> = BOUNCE, from = to) {
+  const reduced = useReducedMotion();
+  const [value] = useState(() => new Animated.Value(reduced ? to : from));
+  useEffect(() => {
+    if (reduced) {
+      value.setValue(to);
+      return;
+    }
+    const animation = Animated.spring(value, { ...config, toValue: to });
+    animation.start();
+    return () => animation.stop();
+  }, [to, reduced, value, config]);
+  return value;
+}
+
+/** A sideways shake each time `on` turns true (a connection dropping). Never on mount. */
+export function useShake(on: boolean) {
+  const reduced = useReducedMotion();
+  const [x] = useState(() => new Animated.Value(0));
+  const [was, setWas] = useState(on);
+  const [turnedOn, setTurnedOn] = useState(0);
+  if (on !== was) {
+    setWas(on);
+    if (on) setTurnedOn((n) => n + 1);
+  }
+  useEffect(() => {
+    if (!turnedOn || reduced) return;
+    const step = (toValue: number) => Animated.timing(x, { toValue, duration: 55, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
+    const animation = Animated.sequence([step(-7), step(7), step(-5), step(5), step(-2), step(0)]);
+    animation.start();
+    return () => animation.stop();
+  }, [turnedOn, reduced, x]);
+  return { transform: [{ translateX: x }] };
+}
+
+/** A slow, gentle bob for an empty state; it stops when the content arrives and the view goes. */
+export function useFloat() {
+  const reduced = useReducedMotion();
+  const [y] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const half = (toValue: number) => Animated.timing(y, { toValue, duration: 1700, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
+    const animation = Animated.loop(Animated.sequence([half(-5), half(0)]));
+    animation.start();
+    return () => {
+      animation.stop();
+      y.setValue(0);
+    };
+  }, [reduced, y]);
+  return { transform: [{ translateY: y }] };
+}
+
+/**
+ * The next layout change (a row unfolding, a card folding to a chip) eases to
+ * its new size instead of snapping. Call it just before the state change.
+ */
+export function easeNextLayout(reduced: boolean) {
+  if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.create(220, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
 }
