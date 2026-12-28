@@ -1,26 +1,51 @@
-import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Animated, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { readUsage } from '../../lib/api';
 import type { Computer, Usage } from '../../lib/api';
+import { motionTokens, springOf } from '../../lib/motionTokens';
+import { useReducedMotion } from '../../lib/motion';
 import { radius, type, usePalette } from '../../lib/theme';
 import { count, resetsIn } from '../../lib/usage';
 import { useHostError } from '../../lib/useHostError';
 import { usePoll } from '../../lib/usePoll';
+import { Strike } from '../ui';
 import { ComputerChip, EmptyPane, PaneBar, PaneCard, useTabComputer } from './shared';
 
-/** A labelled share of a limit, as a filled track. `used` is 0 to 1. */
+// A bar fills on the slow expressive spring: it runs a touch past its mark and settles back.
+const FILL = springOf(motionTokens.spatial.expressive.slow);
+
+/** A labelled share of a limit, as a track that fills to it. `used` is 0 to 1. */
 function Meter({ label, used, detail }: { label: string; used: number; detail?: string }) {
   const palette = usePalette();
-  const percent = Math.round(Math.max(0, Math.min(1, used)) * 100);
+  const reduced = useReducedMotion();
+  const share = Math.max(0, Math.min(1, used));
+  const percent = Math.round(share * 100);
+  const [width, setWidth] = useState(0);
+  const [fill] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return fill.setValue(share);
+    const animation = Animated.spring(fill, { toValue: share, ...FILL });
+    animation.start();
+    return () => animation.stop();
+  }, [share, reduced, fill]);
   return (
     <View accessible accessibilityLabel={`${label}, ${percent}% used${detail ? `, ${detail}` : ''}`} style={styles.meter}>
       <View style={styles.line}>
         <Text style={[type.body, styles.label, { color: palette.ink }]}>{label}</Text>
         <Text style={[type.small, { color: palette.muted }]}>{percent}% used</Text>
       </View>
-      <View style={[styles.track, { backgroundColor: palette.raised }]}>
-        <View style={[styles.filled, { width: `${percent}%`, backgroundColor: percent >= 90 ? palette.proof : palette.accent }]} />
+      <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={[styles.track, { backgroundColor: palette.raised }]}>
+        {/* A full-width bar slid in from the left: a transform, so it runs on the native driver. */}
+        <Animated.View
+          style={[
+            styles.filled,
+            {
+              backgroundColor: percent >= 90 ? palette.proof : palette.accent,
+              transform: [{ translateX: fill.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }) }],
+            },
+          ]}
+        />
       </View>
       {detail ? <Text style={[type.meta, { color: palette.muted }]}>{detail}</Text> : null}
     </View>
@@ -82,12 +107,12 @@ export function UsagePane({ computers, on }: { computers: Computer[]; on: boolea
           {error ? <Text style={[type.small, { color: palette.proof }]}>{error}</Text> : null}
           {!usage && !error ? <Text style={[type.small, { color: palette.muted }]}>Reading usage…</Text> : null}
           {context ? (
-            <View style={card}>
+            <Strike style={card}>
               <Meter label="Context window" used={context.used / context.window} detail={`${count(context.used)} of ${count(context.window)} tokens · ${context.title}`} />
-            </View>
+            </Strike>
           ) : null}
-          {usage?.plans.map((plan) => (
-            <View key={plan.name} style={card}>
+          {usage?.plans.map((plan, index) => (
+            <Strike key={plan.name} index={index + 1} style={card}>
               <Text accessibilityRole="header" style={[type.title, { color: palette.ink }]}>
                 {plan.name}
               </Text>
@@ -105,7 +130,7 @@ export function UsagePane({ computers, on }: { computers: Computer[]; on: boolea
                   {line}
                 </Text>
               ))}
-            </View>
+            </Strike>
           ))}
           {usage && !usage.plans.length ? <Text style={[type.small, { color: palette.muted }]}>This computer has no usage to show yet.</Text> : null}
         </ScrollView>
@@ -122,5 +147,5 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   label: { flex: 1 },
   track: { height: 8, borderRadius: radius.pill, overflow: 'hidden' },
-  filled: { height: 8, borderRadius: radius.pill },
+  filled: { width: '100%', height: 8, borderRadius: radius.pill },
 });

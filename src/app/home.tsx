@@ -18,9 +18,10 @@ import { onOpened, registerPush, taken } from '../lib/notify';
 import { useSession } from '../lib/session';
 import { useKeyboardHeight } from '../lib/useKeyboard';
 import { getItem, setItem } from '../lib/storage';
-import { FADE, INDICATOR, SETTLE, useReducedMotion } from '../lib/motion';
+import { BOUNCE, FADE, INDICATOR, useReducedMotion } from '../lib/motion';
 import { radius, type, usePalette } from '../lib/theme';
 import { Pressable } from '../components/Press';
+import { Pop } from '../components/ui';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'code', label: 'NovaCode', icon: 'terminal' },
@@ -35,7 +36,7 @@ const PILL = 76;
 const TAB = 56;
 const TOP = 8;
 
-/** A pane that settles in when its tab opens: a short rise on a spatial spring, a fade on an effects spring. */
+/** A pane that settles in when its tab opens: a short rise on an expressive spring (a small rebound), a fade on an effects spring. */
 function Pane({ on, children }: { on: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   const [rise] = useState(() => new Animated.Value(0));
@@ -44,7 +45,7 @@ function Pane({ on, children }: { on: boolean; children: ReactNode }) {
     if (!on || reduced) return;
     rise.setValue(14);
     fade.setValue(0);
-    const animation = Animated.parallel([Animated.spring(rise, { toValue: 0, ...SETTLE }), Animated.spring(fade, { toValue: 1, ...FADE })]);
+    const animation = Animated.parallel([Animated.spring(rise, { toValue: 0, ...BOUNCE }), Animated.spring(fade, { toValue: 1, ...FADE })]);
     animation.start();
     return () => animation.stop();
   }, [on, reduced, rise, fade]);
@@ -173,7 +174,9 @@ export default function Home() {
                   pressScale={0.88}
                   style={styles.tab}
                 >
-                  <Icon name={icon} size={24} color={on ? palette.ink : palette.muted} />
+                  <Pop on={on}>
+                    <Icon name={icon} size={24} color={on ? palette.ink : palette.muted} />
+                  </Pop>
                 </Pressable>
               );
             })}

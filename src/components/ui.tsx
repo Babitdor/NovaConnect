@@ -1,11 +1,12 @@
 import * as Haptics from '../lib/haptics';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Switch, Text, View } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, StyleSheet, Switch, Text, View } from 'react-native';
+import type { StyleProp, ViewProps, ViewStyle } from 'react-native';
 
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
-import { useStrike } from '../lib/motion';
+import { usePop, useReducedMotion, useStrike } from '../lib/motion';
 import type { StrikeSize } from '../lib/motion';
 import { radius, type, usePalette } from '../lib/theme';
 import { Pressable } from './Press';
@@ -14,6 +15,22 @@ import { Pressable } from './Press';
  * The phosphor building blocks in the rounded layout: pills and circles on
  * phosphor ground. Depth is a hairline or a raised tint, never blur or shadow.
  */
+
+/** Any content that rises in on mount: the struck plate's motion, without the plate. */
+export function Strike({ index = 0, size = 'plate', style, children, ...rest }: ViewProps & { index?: number; size?: StrikeSize }) {
+  const motion = useStrike(size, index);
+  return (
+    <Animated.View {...rest} style={[style, motion]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** Content that pops each time `on` turns true (a choice made, a toggle switched on). */
+export function Pop({ on, style, children }: { on: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const motion = usePop(on);
+  return <Animated.View style={[style, motion]}>{children}</Animated.View>;
+}
 
 export function Plate({
   children,
@@ -71,11 +88,44 @@ export function Chip({
   );
 }
 
-/** The live dot: mint while connected, red on a fault, a hairline when idle. */
+/** The live dot: mint while connected, red on a fault, a hairline when idle. Live, a halo breathes out of it. */
 export function LiveDot({ state }: { state: 'live' | 'idle' | 'fault' }) {
   const palette = usePalette();
+  const reduced = useReducedMotion();
   const color = state === 'live' ? palette.live : state === 'fault' ? palette.proof : palette.line;
-  return <View style={[styles.dot, { backgroundColor: color }]} accessibilityElementsHidden />;
+  const [pulse] = useState(() => new Animated.Value(0));
+  const breathing = state === 'live' && !reduced;
+  useEffect(() => {
+    if (!breathing) return;
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 1800, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => {
+      animation.stop();
+      pulse.setValue(0);
+    };
+  }, [breathing, pulse]);
+  return (
+    <View style={[styles.dot, { backgroundColor: color }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {breathing ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.halo,
+            {
+              backgroundColor: color,
+              opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+              transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.6] }) }],
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
 }
 
 export function Button({
@@ -195,7 +245,9 @@ export function IconButton({
         },
       ]}
     >
-      <Icon name={icon} size={20} color={color} />
+      <Pop on={!!selected}>
+        <Icon name={icon} size={20} color={color} />
+      </Pop>
       {dot ? <View style={[styles.iconDot, { backgroundColor: palette.proof, borderColor: palette.ground }]} /> : null}
     </Pressable>
   );
@@ -247,8 +299,8 @@ export function Choices<T extends string>({
       {options.map((option) => {
         const on = option.id === value;
         return (
+          <Pop key={option.id} on={on}>
           <Pressable
-            key={option.id}
             accessibilityRole="radio"
             accessibilityLabel={option.detail ? `${option.label}: ${option.detail}` : option.label}
             accessibilityState={{ checked: on, disabled }}
@@ -262,6 +314,7 @@ export function Choices<T extends string>({
           >
             <Text style={[type.small, { color: on ? palette.ground : palette.ink }]}>{option.label}</Text>
           </Pressable>
+          </Pop>
         );
       })}
     </View>
@@ -278,6 +331,7 @@ const styles = StyleSheet.create({
   die: { gap: 2 },
   chip: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 2 },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  halo: { position: 'absolute', top: 0, left: 0, width: 8, height: 8, borderRadius: 4 },
   button: { minHeight: 44, minWidth: 44, paddingHorizontal: 20, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   iconDot: { position: 'absolute', top: 7, right: 7, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },

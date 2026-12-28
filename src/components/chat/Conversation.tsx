@@ -30,7 +30,7 @@ import { useKeyboardHeight } from '../../lib/useKeyboard';
 import { Markdown } from '../Markdown';
 import { ActivityStrip } from './Activity';
 import { Icon } from '../Icon';
-import { Button, Chip } from '../ui';
+import { Button, Chip, Strike } from '../ui';
 import { Composer } from './Composer';
 import type { Attachment, SendMode } from './Composer';
 import { ApprovalSheet, ModesSheet } from './Modes';
@@ -310,7 +310,7 @@ export function Conversation({
         }}
       />
       {approvals.map((approval) => (
-        <View key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
+        <Strike key={approval.id} accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
           <Chip label={approval.title || 'Approval needed'} strike />
           <ScrollView showsVerticalScrollIndicator={false} style={styles.approvalText} nestedScrollEnabled>
             <Markdown text={approval.text || 'Nova wants to run a tool.'} />
@@ -323,7 +323,7 @@ export function Conversation({
               <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(approval, true)} />
             </View>
           </View>
-        </View>
+        </Strike>
       ))}
       {sendError ? (
         <Text accessibilityRole="alert" style={[type.meta, styles.sendError, { color: palette.proof }]}>

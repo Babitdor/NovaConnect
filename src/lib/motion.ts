@@ -23,10 +23,14 @@ const STAGGER_MS = 50;
 
 /** Follows a finger or a tap: quick, settles without a visible rebound. */
 export const SETTLE = springOf(spatial.standard.fast);
-/** Sheets slide without overshoot: a gap must never open behind them. */
+/** A sheet leaving slides without overshoot: it is going away, nothing to settle. */
 export const SLIDE = springOf(spatial.standard.default, { overshootClamping: true });
+/** Arriving and settling back under a finger: a small Material rebound (about 1.5%). */
+export const BOUNCE = springOf(spatial.expressive.default);
 /** The lit tab's indicator: an expressive, slightly springy slide. */
 export const INDICATOR = springOf(spatial.expressive.fast);
+/** A selected control lands: a quick dip, then a visible rebound past full size. */
+export const POP = springOf(spatial.expressive.fast);
 export const FADE_FAST = springOf(effects.fast);
 export const FADE = springOf(effects.default);
 
@@ -86,6 +90,30 @@ export function useStrike(size: StrikeSize, index = 0, enabled = true) {
       { scale: move.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
     ],
   };
+}
+
+/**
+ * A scale that pops each time `on` turns true: it dips and springs back past
+ * full size on the fast expressive spring. Never on mount, so a control that
+ * starts selected sits still.
+ */
+export function usePop(on: boolean) {
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+  const [was, setWas] = useState(on);
+  const [turnedOn, setTurnedOn] = useState(0);
+  if (on !== was) {
+    setWas(on);
+    if (on) setTurnedOn((n) => n + 1);
+  }
+  useEffect(() => {
+    if (!turnedOn || reduced) return;
+    scale.setValue(0.8);
+    const animation = Animated.spring(scale, { toValue: 1, ...POP });
+    animation.start();
+    return () => animation.stop();
+  }, [turnedOn, reduced, scale]);
+  return { transform: [{ scale }] };
 }
 
 /**

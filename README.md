@@ -104,10 +104,18 @@ Two tabs in the header, one per kind of computer:
 - **While a turn runs,** choose Steer (into the running turn) or Queue (after it), or
   Stop it.
 
+**Usage.** What is left on each plan the computer can read: the 5-hour and weekly limits
+with when they reset, the last week's tokens and cost, and the current session's context
+window. Pull to refresh. It needs a NovaCode or NovaDesk that reads usage; an older one
+says to update.
+
 **Everywhere.**
 
 - **Saved computers.** Several per tab, with live presence (online, offline,
   reconnecting) and a switcher.
+- **Sheets you can throw.** Every sheet and drawer drags from anywhere, stretches when
+  pulled past open, ticks when letting go would close it, and keeps the finger's speed.
+  A full-screen image swipes away up or down.
 - **Settings.** Pairing, removing a computer, the theme (System, Phosphor, Daylight, Neon,
   Amber, Midnight, Synth, Paper), keeping the screen on while Nova works, and what the
   connection is and is not.

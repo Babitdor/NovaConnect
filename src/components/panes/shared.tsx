@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Computer } from '../../lib/api';
+import { POP, useReducedMotion } from '../../lib/motion';
 import { usePresence } from '../../lib/presence';
 import { useSession } from '../../lib/session';
 import { getItem, setItem } from '../../lib/storage';
@@ -76,7 +78,7 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
         {computers.length > 1 ? <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} color={palette.accent} /> : null}
       </Pressable>
       {open ? (
-        <View style={[styles.menu, { borderColor: palette.line, backgroundColor: palette.panel }]}>
+        <Menu style={[styles.menu, { borderColor: palette.line, backgroundColor: palette.panel }]}>
           {computers.map((c) => (
             <Pressable
               key={c.id}
@@ -91,9 +93,35 @@ export function ComputerChip({ computer, computers, onChoose }: { computer: Comp
               <Text style={[type.small, { color: c.id === computer.id ? palette.accent : palette.ink }]}>{c.name}</Text>
             </Pressable>
           ))}
-        </View>
+        </Menu>
       ) : null}
     </View>
+  );
+}
+
+/** A dropdown that springs open from its top-left corner. */
+function Menu({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const [grow] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) return grow.setValue(1);
+    const animation = Animated.spring(grow, { toValue: 1, ...POP });
+    animation.start();
+    return () => animation.stop();
+  }, [reduced, grow]);
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          transformOrigin: 'left top',
+          opacity: grow.interpolate({ inputRange: [0, 0.6], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [{ translateY: grow.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }, { scale: grow.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
   );
 }
 
