@@ -103,7 +103,10 @@ export function Chip({
   const motion = useStrike(size, 0, strike);
   return (
     <Animated.View style={[styles.chip, { borderColor: color }, motion]}>
-      <Text style={[type.chip, { color }]}>{label.toUpperCase()}</Text>
+      {/* One line: a pill's round ends would cut through a second. */}
+      <Text numberOfLines={1} style={[type.chip, { color }]}>
+        {label.toUpperCase()}
+      </Text>
     </Animated.View>
   );
 }
@@ -386,7 +389,7 @@ export function Rule() {
 const styles = StyleSheet.create({
   plate: { borderWidth: 1, borderRadius: radius.plate, padding: 18, gap: 12 },
   die: { gap: 2 },
-  chip: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 2 },
+  chip: { alignSelf: 'flex-start', maxWidth: '100%', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 2 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   halo: { position: 'absolute', top: 0, left: 0, width: 8, height: 8, borderRadius: 4 },
   button: { minHeight: 44, minWidth: 44, paddingHorizontal: 20, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },

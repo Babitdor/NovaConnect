@@ -720,6 +720,7 @@ const styles = StyleSheet.create({
   subagent: { borderRadius: radius.field, borderWidth: 1, paddingVertical: 8, paddingHorizontal: 10, gap: 4 },
   team: { borderLeftWidth: 1, paddingLeft: 10, gap: 4, borderColor: 'transparent' },
   options: { gap: 6 },
-  option: { borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 44, paddingHorizontal: 12 },
+  // Not a pill: an answer that wraps to two or three lines would run out past the round ends.
+  option: { borderRadius: radius.field, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10 },
   notice: { borderRadius: radius.field, borderWidth: 1, borderStyle: 'dashed', paddingVertical: 8, paddingHorizontal: 10 },
 });

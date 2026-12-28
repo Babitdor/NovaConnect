@@ -378,7 +378,9 @@ export function Conversation({
 function ApprovalCard({ approval, answering, onDecide }: { approval: Approval; answering: string; onDecide: (approve: boolean) => Promise<boolean> }) {
   const palette = usePalette();
   const reduced = useReducedMotion();
+  const insets = useSafeAreaInsets();
   const [verdict, setVerdict] = useState<boolean | null>(null);
+  const [reading, setReading] = useState(false); // the plan, full screen
   const decide = async (approve: boolean) => {
     if (!(await onDecide(approve))) return;
     easeNextLayout(reduced);
@@ -396,20 +398,63 @@ function ApprovalCard({ approval, answering, onDecide }: { approval: Approval; a
       </View>
     );
   }
+  const plan = approval.kind === 'plan';
+  const actions = (
+    <View style={styles.approvalActions}>
+      <View style={styles.grow}>
+        <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => decide(false)} />
+      </View>
+      <View style={styles.grow}>
+        <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(true)} />
+      </View>
+    </View>
+  );
   return (
     <Strike accessibilityRole="alert" style={[styles.approval, { borderColor: palette.accent, backgroundColor: palette.panel }]}>
-      <Chip label={approval.title || 'Approval needed'} strike />
+      <Chip label={approval.title || (plan ? 'Plan approval' : 'Approval needed')} strike />
       <ScrollView showsVerticalScrollIndicator={false} style={styles.approvalText} nestedScrollEnabled>
         <Markdown text={approval.text || 'Nova wants to run a tool.'} />
       </ScrollView>
-      <View style={styles.approvalActions}>
-        <View style={styles.grow}>
-          <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => decide(false)} />
-        </View>
-        <View style={styles.grow}>
-          <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => decide(true)} />
-        </View>
-      </View>
+      {plan ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Read the whole plan"
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            setReading(true);
+          }}
+          style={styles.readPlan}
+        >
+          <Icon name="maximize-2" size={14} color={palette.accent} />
+          <Text style={[type.chip, { color: palette.accent }]}>READ THE WHOLE PLAN</Text>
+        </Pressable>
+      ) : null}
+      {actions}
+      {plan ? (
+        <Sheet
+          open={reading}
+          onClose={() => setReading(false)}
+          style={[styles.planSheet, { backgroundColor: palette.ground, borderColor: palette.line, paddingBottom: insets.bottom + 12 }]}
+        >
+          <View style={styles.planHead}>
+            <Text accessibilityRole="header" numberOfLines={1} style={[type.title, styles.grow, { color: palette.ink }]}>
+              {approval.title || 'Plan approval'}
+            </Text>
+            <Button label="Close" kind="ghost" onPress={() => setReading(false)} />
+          </View>
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.grow} contentContainerStyle={styles.planBody}>
+            <Markdown text={approval.text} />
+          </ScrollView>
+          <View style={styles.approvalActions}>
+            <View style={styles.grow}>
+              <Button label="Reject" kind="danger" disabled={!!answering} onPress={() => { setReading(false); void decide(false); }} />
+            </View>
+            <View style={styles.grow}>
+              <Button label="Approve" busy={answering === approval.id} disabled={!!answering} onPress={() => { setReading(false); void decide(true); }} />
+            </View>
+          </View>
+        </Sheet>
+      ) : null}
     </Strike>
   );
 }
@@ -475,6 +520,10 @@ const styles = StyleSheet.create({
   approvalActions: { flexDirection: 'row', gap: 8 },
   verdict: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 8 },
   verdictMark: { width: 24, alignItems: 'center' },
+  readPlan: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 36 },
+  planSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, top: '7%', borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 18, paddingTop: 6, gap: 12 },
+  planHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  planBody: { paddingBottom: 16 },
   sendError: { paddingHorizontal: 14, paddingBottom: 4 },
   sheet: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, padding: 18, gap: 12, maxHeight: '75%' },
   folders: { flexGrow: 0 },
