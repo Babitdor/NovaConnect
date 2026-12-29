@@ -8,6 +8,7 @@ import { initialize } from '../lib/api';
 import type { Computer } from '../lib/api';
 import { b64d, b64e, publicKey, sha256hex } from '../lib/crypto';
 import { registerPush } from '../lib/notify';
+import { syncLink } from '../lib/link';
 import { setPref, usePref } from '../lib/prefs';
 import type { TextSize } from '../lib/prefsShape';
 import { usePresence } from '../lib/presence';
@@ -40,6 +41,7 @@ export default function Settings() {
   const notifications = usePref('notifications');
   const haptics = usePref('haptics');
   const still = usePref('still');
+  const stayConnected = usePref('stayConnected');
   const { reason } = useLocalSearchParams<{ reason?: string }>();
   const fingerprint = useMemo(() => {
     if (!identity) return '';
@@ -144,6 +146,20 @@ export default function Settings() {
             <Rule />
           </>
         )}
+        {Platform.OS === 'android' ? (
+          <>
+            <SwitchRow
+              label="Stay connected in the background"
+              caption="Keeps the link to your computers open while you use other apps, so the chat is current the moment you come back. Android shows a quiet notification while it does, and it uses a little more battery."
+              value={stayConnected}
+              onChange={(on) => {
+                setPref('stayConnected', on);
+                syncLink();
+              }}
+            />
+            <Rule />
+          </>
+        ) : null}
         <SwitchRow label="Vibration" caption="A light tap under your finger for buttons and alerts." value={haptics} onChange={(on) => setPref('haptics', on)} />
       </Plate>
 

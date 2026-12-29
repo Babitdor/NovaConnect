@@ -1,0 +1,6 @@
+{
+  "name": "nova-link",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keeps NovaConnect's relay link open while the app is in the background (an Android foreground service)."
+}

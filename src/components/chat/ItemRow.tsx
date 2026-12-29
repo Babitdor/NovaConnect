@@ -124,8 +124,14 @@ function UserBubble({ item, computer }: { item: Extract<Item, { kind: 'user' }>;
       ) : null}
       {item.text ? (
         <View style={folded ? styles.folded : null}>
-          {/* Measured at full height inside the clip; a fold that hid only a line or two is not worth one. */}
-          <View onLayout={(event) => setTall(event.nativeEvent.layout.height > FOLD * 1.25)}>
+          {/* Measured at full height inside the clip; a fold that hid only a line or two is not worth one.
+              Once folded it stays foldable: the toggle can widen the bubble, re-wrap the text under the
+              threshold and unfold it again, every frame, and the whole chat shook with it. */}
+          <View
+            onLayout={(event) => {
+              if (event.nativeEvent.layout.height > FOLD * 1.25) setTall(true);
+            }}
+          >
             <Markdown text={item.text} />
           </View>
         </View>

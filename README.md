@@ -139,6 +139,11 @@ NovaDesk that reads usage; an older one says to update.
   with backoff and resumes. Back in front after a while, the app asks the relay whether
   the connection still lives before using it, replaces a dead one at once, and reads
   whatever changed while it was away.
+- **Stay connected in the background** (Android, on by default in Settings, This phone).
+  A foreground service (`modules/nova-link`) keeps the app and its relay connection alive
+  while you are in another app, with a quiet notification, so the chat keeps up and is
+  current when you return. Its ticks send the keep-alive that Android's paused timers
+  cannot. Swiping the app away from Recents ends it.
 
 ## Screenshots
 

@@ -13,9 +13,11 @@ export type Prefs = {
   reasoning: boolean;
   /** The row of suggested commands above the composer. */
   shortcuts: boolean;
+  /** Keep the relay link open while the app is in the background (Android). */
+  stayConnected: boolean;
 };
 
-export const DEFAULT_PREFS: Prefs = { notifications: true, haptics: true, still: false, textSize: 'normal', reasoning: true, shortcuts: true };
+export const DEFAULT_PREFS: Prefs = { notifications: true, haptics: true, still: false, textSize: 'normal', reasoning: true, shortcuts: true, stayConnected: true };
 
 /** Saved preferences, with anything missing or damaged at its default. */
 export function parsePrefs(raw: string | null): Prefs {
@@ -34,5 +36,6 @@ export function parsePrefs(raw: string | null): Prefs {
     textSize: typeof saved.textSize === 'string' && Object.hasOwn(TEXT_SIZES, saved.textSize) ? (saved.textSize as TextSize) : DEFAULT_PREFS.textSize,
     reasoning: flag('reasoning'),
     shortcuts: flag('shortcuts'),
+    stayConnected: flag('stayConnected'),
   };
 }

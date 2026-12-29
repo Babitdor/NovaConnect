@@ -12,6 +12,7 @@ import {
 } from './crypto';
 import { AppState } from 'react-native';
 
+import { linkNeeded, onLinkTick } from './link';
 import type { RelayLink } from './pairing';
 
 /**
@@ -66,6 +67,9 @@ export class RelayConnection {
   private closed = false;
   /** Back from the background, waiting for the relay to answer before calls go out. */
   private checking = false;
+  /** The background link's last ping has had no answer yet. */
+  private unanswered = false;
+  private retryAt = 0;
 
   constructor(
     private target: RelayTarget,
@@ -95,6 +99,7 @@ export class RelayConnection {
   private connect() {
     if (this.closed) return;
     this.retry = null;
+    this.unanswered = false;
     this.state = 'connecting';
     this.emit();
     const ws = new WebSocket(socketUrl(this.target.relay, this.target.hostId));
@@ -129,7 +134,32 @@ export class RelayConnection {
     if (wait === undefined) wait = code === 4000 ? 60_000 : this.backoff * (0.75 + Math.random() / 2);
     if (Date.now() - this.openedAt > 30_000) this.backoff = 1000;
     this.backoff = Math.min(this.backoff * 2, 30_000);
+    // Now means now: in the background a timer would wait for the app to come back.
+    if (wait === 0) return this.connect();
+    this.retryAt = Date.now() + wait;
     this.retry = setTimeout(() => this.connect(), wait);
+  }
+
+  /**
+   * One tick of the background link (src/lib/link.ts). Android stops the app's
+   * timers in the background, so the keep-alive and the reconnect run from
+   * here instead: a ping the last tick sent with no answer since means the
+   * socket is dead, and a reconnect that came due is made now.
+   */
+  beat() {
+    if (this.closed) return;
+    if (this.state === 'offline') {
+      if (this.retry && Date.now() >= this.retryAt) {
+        clearTimeout(this.retry);
+        this.connect();
+      }
+      return;
+    }
+    const ws = this.ws;
+    if (this.state !== 'open' || !ws) return;
+    if (this.unanswered) return this.abandon(ws);
+    this.unanswered = true;
+    ws.send('ping');
   }
 
   /**
@@ -171,6 +201,7 @@ export class RelayConnection {
   }
 
   private receive(data: string) {
+    this.unanswered = false;
     if (this.pong) {
       clearTimeout(this.pong);
       this.pong = null;
@@ -326,12 +357,19 @@ AppState.addEventListener('change', (state) => {
   for (const connection of connections.values()) connection.wake(away);
 });
 
+// In the background the link service's ticks keep each connection alive; in front, its own timers do.
+onLinkTick(() => {
+  if (AppState.currentState === 'active') return;
+  for (const connection of connections.values()) connection.beat();
+});
+
 export function connectionFor(target: RelayTarget, identity: Identity): RelayConnection {
   const key = `${target.hostId}:${target.token}`;
   let connection = connections.get(key);
   if (!connection) {
     connection = new RelayConnection(target, identity);
     connections.set(key, connection);
+    linkNeeded(true);
   }
   return connection;
 }
@@ -340,6 +378,7 @@ export function connectionFor(target: RelayTarget, identity: Identity): RelayCon
 export async function dropConnection(target: RelayTarget, identity: Identity, leave: boolean) {
   const connection = leave ? connectionFor(target, identity) : connections.get(`${target.hostId}:${target.token}`);
   connections.delete(`${target.hostId}:${target.token}`);
+  linkNeeded(connections.size > 0);
   if (leave) await connection?.leave();
   else connection?.close();
 }

@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <!-- The link carries messages between this phone and its computers. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!-- stopWithTask: swiping the app away from Recents ends the link too. -->
+    <service
+      android:name="expo.modules.novalink.LinkService"
+      android:exported="false"
+      android:stopWithTask="true"
+      android:foregroundServiceType="remoteMessaging" />
+  </application>
+</manifest>
