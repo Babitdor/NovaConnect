@@ -1,5 +1,3 @@
-import { File } from 'expo-file-system';
-import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as Haptics from '../../lib/haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -7,13 +5,13 @@ import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../Icon';
-import { SPEECH_RECORDING } from '../../lib/speech';
+import type { Computer } from '../../lib/api';
+import { useVoice } from '../../lib/useVoice';
+import type { Take } from '../../lib/useVoice';
 import { MIN_SPEECH_MS, startVad, stepVad } from '../../lib/vad';
 import type { Vad } from '../../lib/vad';
 import { fonts, type, usePalette } from '../../lib/theme';
 import { Pressable } from '../Press';
-
-const METER_MS = 100;
 
 /**
  * A call with a bot, like a phone call: it listens on its own, sends what you said
@@ -29,6 +27,7 @@ export function CallScreen({
   busy,
   speaking,
   problem,
+  computer,
   onHeard,
   onListen,
   onEnd,
@@ -38,15 +37,21 @@ export function CallScreen({
   busy: boolean;
   speaking: boolean;
   problem: string;
-  onHeard: (base64: string) => void;
+  /** The bot's computer: one that listens live hears each turn while you speak it. */
+  computer: Computer;
+  onHeard: (take: Take) => void;
   /** Each time it starts listening: the computer can load its speech model while you talk. */
   onListen?: () => void;
   onEnd: () => void;
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const recorder = useAudioRecorder(SPEECH_RECORDING);
-  const level = useAudioRecorderState(recorder, METER_MS);
+  const mic = useVoice(computer);
+  // The latest microphone, used by the effects below: as a dependency, a new object each render would restart the take.
+  const micNow = useRef(mic);
+  useEffect(() => {
+    micNow.current = mic;
+  });
   const [muted, setMuted] = useState(false);
   const [denied, setDenied] = useState(false);
   const [started] = useState(() => Date.now());
@@ -82,20 +87,19 @@ export function CallScreen({
     let live = true;
     const begin = async () => {
       try {
-        const permission = await requestRecordingPermissionsAsync();
-        if (!permission.granted) {
-          setDenied(true);
-          return;
-        }
-        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-        await recorder.prepareToRecordAsync();
-        if (!live) return;
         vad.current = startVad();
         lastMs.current = 0;
         finishing.current = false;
         setHeard(false);
         setHearing(false);
-        recorder.record();
+        if (!(await micNow.current.start())) {
+          setDenied(true);
+          return;
+        }
+        if (!live) {
+          void micNow.current.cancel();
+          return;
+        }
         recording.current = true;
         listened.current?.();
       } catch {
@@ -108,10 +112,10 @@ export function CallScreen({
       live = false;
       if (recording.current) {
         recording.current = false;
-        recorder.stop().catch(() => {});
+        micNow.current.cancel().catch(() => {});
       }
     };
-  }, [listening, recorder, round]);
+  }, [listening, round]);
 
   // End the take. Sent when it held speech; otherwise (or if it cannot be read) listen again.
   const finish = useCallback(
@@ -120,12 +124,11 @@ export function CallScreen({
       finishing.current = true;
       recording.current = false;
       try {
-        await recorder.stop();
-        const uri = recorder.uri;
-        if (spoke && uri) {
+        const take = spoke ? await micNow.current.stop() : (await micNow.current.cancel(), null);
+        if (take) {
           Haptics.selectionAsync().catch(() => {});
           setFault('');
-          onHeard(await new File(uri).base64());
+          onHeard(take);
           return;
         }
       } catch {
@@ -134,26 +137,27 @@ export function CallScreen({
       finishing.current = false;
       setRound((r) => r + 1);
     },
-    [recorder, onHeard],
+    [onHeard],
   );
 
   // Each level reading: has the user started, or stopped, talking?
   useEffect(() => {
-    if (!listening || !recording.current || finishing.current || typeof level.metering !== 'number') return;
+    const { metering, durationMillis } = mic;
+    if (!listening || !recording.current || finishing.current || typeof metering !== 'number') return;
     // Keyed on the take's clock as well as the level: in a quiet moment the level repeats
     // (often exactly -160 dB), and a detector that only ran on change would never see the
     // pause that ends a turn.
-    const at = level.durationMillis ?? 0;
+    const at = durationMillis;
     const elapsed = at - lastMs.current;
     if (elapsed <= 0) return;
     lastMs.current = at;
-    const step = stepVad(vad.current, level.metering, elapsed);
+    const step = stepVad(vad.current, metering, elapsed);
     vad.current = step.vad;
-    setMeter(Math.max(0, Math.min(1, (level.metering + 60) / 60)));
+    setMeter(Math.max(0, Math.min(1, (metering + 60) / 60)));
     setHearing(step.vad.speaking && step.vad.quietMs === 0);
     setHeard(step.vad.spokeMs >= MIN_SPEECH_MS);
     if (step.done) void finish(step.spoke);
-  }, [level.metering, level.durationMillis, listening, recorder, finish]);
+  }, [mic, listening, finish]);
 
   const hangUp = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});

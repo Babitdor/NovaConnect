@@ -91,7 +91,10 @@ Two tabs in the header, one per kind of computer:
   - Attach photos (camera or library) and record voice notes. Voice notes are
     transcribed on the computer with the `voice` extra. The phone records at the
     16 kHz mono speech models read, and the computer loads its model the moment
-    the microphone opens, so the words are ready when you stop.
+    the microphone opens, so the words are ready when you stop. A short note goes
+    with the message itself, with no separate upload first. On a computer with an
+    NVIDIA graphics card, add the `voice-gpu` extra and Whisper runs on the card:
+    a sentence in well under a second instead of many seconds on the CPU.
   - While Nova works, a message steers it and Stop ends the turn.
 - **Updates.** Over the relay, the computer tells the phone when something changed, so
   updates arrive at once with no busy polling.
@@ -105,6 +108,10 @@ Two tabs in the header, one per kind of computer:
   plan approvals.
 - **While a turn runs,** choose Steer (into the running turn) or Queue (after it), or
   Stop it.
+- **Live dictation.** The microphone streams to NovaDesk while you talk, and NovaDesk
+  turns each phrase into words as you pause. When you stop, only the last phrase is
+  left, so the words show up almost at once, however long you spoke. Calls with a bot
+  hear you the same way.
 - **A bot's files.** The Files tab lists what a bot saved, with its type and when.
   - Images fit the screen and open full screen.
   - Markdown reads formatted, CSV and TSV draw as a grid, JSON is laid out, and code shows

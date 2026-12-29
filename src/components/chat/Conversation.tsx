@@ -12,6 +12,7 @@ import {
   queueMessage,
   respondApproval,
   answerAsk,
+  audioArgs,
   send,
   steerTask,
   transcribe,
@@ -19,6 +20,7 @@ import {
 } from '../../lib/api';
 import type { Approval, Command, Computer, Project } from '../../lib/api';
 import { warmVoice } from '../../lib/speech';
+import type { Take } from '../../lib/useVoice';
 import { afterSend } from '../../lib/afterSend';
 import { rowsOf, withImageReads, withTodos } from '../../lib/items';
 import type { Row } from '../../lib/items';
@@ -172,7 +174,7 @@ export function Conversation({
   }, [computer]);
 
   const deliver = useCallback(
-    async (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; folder?: string; id?: string }) => {
+    async (text: string, extra: { images: Attachment[]; audio?: Take; mode: SendMode; folder?: string; id?: string }) => {
       setSending(true);
       setSendError('');
       try {
@@ -181,8 +183,8 @@ export function Conversation({
         else {
           const images = [];
           for (const image of extra.images) images.push(await upload(computer, image.base64));
-          const audio = extra.audio ? await upload(computer, extra.audio) : undefined;
-          await send(computer, taskId, { text, images: images.length ? images : undefined, audio, folder: extra.folder, clientId: extra.id });
+          const audio = extra.audio ? await audioArgs(computer, extra.audio) : {};
+          await send(computer, taskId, { text, images: images.length ? images : undefined, ...audio, folder: extra.folder, clientId: extra.id });
         }
         follow.current = true;
         void afterSend(refresh);
@@ -333,6 +335,7 @@ export function Conversation({
         keyboardOpen={keyboard > 0}
         onSend={deliver}
         onTranscribe={host === 'desk' ? (audio) => transcribe(computer, audio) : undefined}
+        computer={computer}
         onListen={() => warmVoice(computer, taskId)}
         onStop={stop}
         shortcuts={!shortcuts ? [] : host === 'code' ? CODE_SHORTCUTS : DESK_SHORTCUTS}

@@ -40,6 +40,7 @@ import { usePoll } from '../../lib/usePoll';
 import { afterSend } from '../../lib/afterSend';
 import { pieces } from '../../lib/sentences';
 import { warmVoice } from '../../lib/speech';
+import type { Take } from '../../lib/useVoice';
 import { newId } from '../../lib/crypto';
 import { onOpened, taken } from '../../lib/notify';
 import { CallScreen } from './CallScreen';
@@ -359,7 +360,7 @@ function BotChat({
   }, [call, loaded, view.items, computer, bot.id, bot.name]);
 
   const deliver = useCallback(
-    async (text: string, extra: { images: Attachment[]; audio?: string; id?: string }) => {
+    async (text: string, extra: { images: Attachment[]; audio?: Take; id?: string }) => {
       setSending(true);
       setNote('');
       try {
@@ -402,7 +403,7 @@ function BotChat({
     return () => clearTimeout(timer);
   }, [awaiting]);
   const onHeard = useCallback(
-    (audio: string) => {
+    (audio: Take) => {
       setAwaiting(true);
       void deliver('', { images: [], audio, id: newId() }).then((ok) => {
         if (!ok) setAwaiting(false);
@@ -459,7 +460,7 @@ function BotChat({
         <CardStrip key={card.id} card={card} bot={bot} computer={computer} act={act} onAnswer={(text) => void deliver(text, { images: [] })} />
       ))}
       {note ? <Text style={[type.meta, styles.note, { color: palette.proof }]}>{note}</Text> : null}
-      {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} onHeard={onHeard} onListen={() => warmVoice(computer)} onEnd={onEndCall} /> : null}
+      {call ? <CallScreen name={bot.name} avatar={<Avatar bot={bot} size={64} />} busy={sending || awaiting || running} speaking={speaking} problem={note} computer={computer} onHeard={onHeard} onListen={() => warmVoice(computer)} onEnd={onEndCall} /> : null}
       <Composer
         host="bot"
         running={running}
@@ -467,6 +468,7 @@ function BotChat({
         busy={sending}
         keyboardOpen={keyboard > 0}
         onSend={deliver}
+        computer={computer}
         onListen={() => warmVoice(computer)}
         onStop={() => act(cancelBot(computer, bot.id))}
         approval={approval}

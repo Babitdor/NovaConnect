@@ -3,8 +3,9 @@
  * commands (NovaDesk src-tauri/src/bots/phone.rs). Screen frames, spoken
  * replies and Library files come back in pieces, read here until whole.
  */
-import { callTool, upload } from './api';
+import { audioArgs, callTool } from './api';
 import type { Computer } from './api';
+import type { Take } from './useVoice';
 import type { Entry } from './botView';
 
 /** Mirrors NovaDesk src-tauri/src/bots/store.rs. */
@@ -70,8 +71,8 @@ export const listBots = (p: Computer) => call<Roster>(p, 'bots_list');
 export const sendToBot = (p: Computer, id: string, text: string, voice = false, clientId?: string) =>
   call<{ text: string }>(p, 'bot_send', { id, text, voice, clientId });
 /** A voice note: NovaDesk transcribes it and sends what it heard. */
-export async function talkToBot(p: Computer, id: string, audio: string, text = '', clientId?: string) {
-  return call<{ text: string }>(p, 'bot_send', { id, text, audio: await upload(p, audio), clientId });
+export async function talkToBot(p: Computer, id: string, audio: Take, text = '', clientId?: string) {
+  return call<{ text: string }>(p, 'bot_send', { id, text, ...(await audioArgs(p, audio)), clientId });
 }
 export const cancelBot = (p: Computer, id: string) => call(p, 'bot_cancel', { id });
 export const newBotChat = (p: Computer, id: string) => call(p, 'bot_new_chat', { id });

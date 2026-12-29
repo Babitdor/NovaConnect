@@ -1,25 +1,19 @@
-import {
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioRecorder,
-  useAudioRecorderState,
-} from 'expo-audio';
-import { File } from 'expo-file-system';
 import * as Haptics from '../../lib/haptics';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Command } from '../../lib/api';
+import type { Command, Computer } from '../../lib/api';
 import { matchCommands } from '../../lib/items';
 import { activeModes } from '../../lib/modes';
 import type { Mode } from '../../lib/modes';
 import { fonts, radius, type, usePalette } from '../../lib/theme';
 import { newId } from '../../lib/crypto';
-import { SPEECH_RECORDING } from '../../lib/speech';
+import { useVoice } from '../../lib/useVoice';
+import type { Take } from '../../lib/useVoice';
 import { Grow, Strike } from '../ui';
 import { Icon } from '../Icon';
 import type { IconName } from '../Icon';
@@ -33,18 +27,6 @@ export type SendMode = 'send' | 'steer' | 'queue';
 const SIDE = 1280;
 const BARS = 24; // the waveform's dots, newest on the right
 const QUIET = -50; // dB at which a dot is flat
-
-/** A recording as base64: expo-file-system reads it on a phone; the web has only a blob URL. */
-async function readRecording(uri: string): Promise<string> {
-  if (Platform.OS !== 'web') return new File(uri).base64();
-  const blob = await (await fetch(uri)).blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
 
 /** A metering reading (dB, 0 is loudest) as 0..1. */
 const level = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? QUIET) - QUIET) / -QUIET));
@@ -69,9 +51,11 @@ type Props = {
   keyboardOpen?: boolean;
   commands: Command[];
   busy: boolean;
-  onSend: (text: string, extra: { images: Attachment[]; audio?: string; mode: SendMode; id: string }) => Promise<boolean>;
+  onSend: (text: string, extra: { images: Attachment[]; audio?: Take; mode: SendMode; id: string }) => Promise<boolean>;
   /** Speech to text on the computer (NovaDesk): the words come back into the box. */
-  onTranscribe?: (audio: string) => Promise<string>;
+  onTranscribe?: (audio: Take) => Promise<string>;
+  /** The computer that hears voice: one that listens live gets the speech while you talk. */
+  computer?: Computer;
   /** The microphone has opened: the computer can load its speech model while you talk. */
   onListen?: () => void;
   onStop: () => void;
@@ -84,7 +68,7 @@ type Props = {
   onApproval?: () => void;
 };
 
-export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, onListen, onStop, shortcuts = [], modes = [], onModes, approval, onApproval }: Props) {
+export function Composer({ host, running, elapsed = '', keyboardOpen = false, commands, busy, onSend, onTranscribe, computer, onListen, onStop, shortcuts = [], modes = [], onModes, approval, onApproval }: Props) {
   const palette = usePalette();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
@@ -92,19 +76,16 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
   const [deskMode, setDeskMode] = useState<'steer' | 'queue'>('steer');
   const [note, setNote] = useState('');
   const [palette_, setPaletteOpen] = useState(false);
-  const recorder = useAudioRecorder(SPEECH_RECORDING);
-  const recording = useAudioRecorderState(recorder);
+  const mic = useVoice(computer);
   const [levels, setLevels] = useState<number[]>([]);
   const [hearing, setHearing] = useState(false); // the computer is turning the recording into words
-  const meter = useRef<ReturnType<typeof setInterval> | null>(null);
-  const stopMeter = () => {
-    if (meter.current) clearInterval(meter.current);
-    meter.current = null;
-    setLevels([]);
-  };
-  useEffect(() => () => {
-    if (meter.current) clearInterval(meter.current);
-  }, []);
+  // Each new reading of the microphone adds a dot to the waveform.
+  const [reading, setReading] = useState(mic.durationMillis);
+  if (mic.recording && mic.durationMillis !== reading) {
+    setReading(mic.durationMillis);
+    setLevels((list) => [...list, level(mic.metering)].slice(-BARS));
+  }
+  const stopMeter = () => setLevels([]);
   const suggestions = useMemo(() => matchCommands(commands, draft.trim()), [commands, draft]);
   const code = host === 'code';
   const bot = host === 'bot';
@@ -159,12 +140,10 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
     }
   };
 
-  /** Ends the recording and reads it back as base64, or null when there is nothing. */
+  /** Ends the take: what the computer gets of it, or null when there is nothing. */
   const finish = async () => {
     stopMeter();
-    await recorder.stop();
-    const uri = recorder.uri;
-    return uri ? await readRecording(uri) : null;
+    return mic.stop();
   };
 
   /** ■ on NovaDesk: stop, and put what was said in the box to edit before sending. */
@@ -173,8 +152,8 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
     inFlight.current = true;
     setHearing(true);
     try {
-      const base64 = await finish();
-      const words = base64 ? (await onTranscribe(base64)).trim() : '';
+      const take = await finish();
+      const words = take ? (await onTranscribe(take)).trim() : '';
       if (words) setDraft((text) => [text.trim(), words].filter(Boolean).join(' '));
       else setNote('Nothing was heard. Try again a little closer to the phone.');
     } catch (err) {
@@ -187,19 +166,19 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
 
   const toggleRecording = async () => {
     setNote('');
-    if (recording.isRecording) {
+    if (mic.recording) {
       if (inFlight.current) return;
       inFlight.current = true;
       setHearing(!!onTranscribe);
       try {
-        const base64 = await finish();
-        if (!base64) return;
+        const take = await finish();
+        if (!take) return;
         if (onTranscribe) {
           // NovaDesk takes text: send what was typed and said together.
-          const text = [draft.trim(), (await onTranscribe(base64)).trim()].filter(Boolean).join(' ');
+          const text = [draft.trim(), (await onTranscribe(take)).trim()].filter(Boolean).join(' ');
           if (!text) setNote('Nothing was heard. Try again a little closer to the phone.');
           else if (await onSend(text, { images: [], mode, id: newId() })) setDraft('');
-        } else if (await onSend(draft.trim(), { images: [], audio: base64, mode, id: newId() })) setDraft('');
+        } else if (await onSend(draft.trim(), { images: [], audio: take, mode, id: newId() })) setDraft('');
       } catch (err) {
         setNote(onTranscribe && err instanceof Error ? err.message : 'The voice note could not be read.');
       } finally {
@@ -208,28 +187,25 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
       }
       return;
     }
-    const permission = await requestRecordingPermissionsAsync();
-    if (!permission.granted) {
-      setNote('NovaConnect needs the microphone to record a voice note.');
+    try {
+      if (!(await mic.start())) {
+        setNote('NovaConnect needs the microphone to record a voice note.');
+        return;
+      }
+    } catch {
+      setNote('The microphone could not start. Is another app using it?');
       return;
     }
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-    await recorder.prepareToRecordAsync();
-    recorder.record();
     onListen?.();
-    meter.current = setInterval(() => {
-      const db = recorder.getStatus().metering;
-      setLevels((list) => [...list, level(db)].slice(-BARS));
-    }, 90);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   };
 
   const cancelRecording = async () => {
     stopMeter();
-    await recorder.stop();
+    await mic.cancel();
   };
 
-  const voice = recording.isRecording || hearing;
+  const voice = mic.recording || hearing;
   const sendLabel = busy ? '…' : mode === 'steer' ? 'Steer' : mode === 'queue' ? 'Queue' : 'Send';
 
   return (
@@ -311,7 +287,7 @@ export function Composer({ host, running, elapsed = '', keyboardOpen = false, co
           {voice ? (
             <View style={styles.tools}>
               <Round icon="x" label="Discard the recording" onPress={cancelRecording} disabled={hearing} />
-              <Wave levels={levels} active={recording.isRecording} />
+              <Wave levels={levels} active={mic.recording} />
               {onTranscribe ? (
                 <Pressable
                   accessibilityRole="button"

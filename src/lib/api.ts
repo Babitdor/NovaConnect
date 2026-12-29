@@ -1,6 +1,7 @@
 import { getIdentity } from './identity';
 import { drawable } from './modes';
 import { connectionFor, RelayRefused } from './relay';
+import type { Take } from './useVoice';
 
 /**
  * The JSON-RPC subset NovaDesk and NovaCode's `/remote start mobile` bridge
@@ -183,7 +184,11 @@ export const answerAsk = (p: Computer, taskId: string, id: string, answer: { sel
 
 // -- NovaConnect v2: typed transcripts, images, uploads, commands ----------------------------
 
-export type Capabilities = { host: Host; typed: boolean; push: boolean; jobs: boolean };
+/**
+ * `inlineAudio`: a short recording can ride in the call that uses it instead of being uploaded first.
+ * `voiceStream`: the microphone can stream to it while you talk (see useVoice).
+ */
+export type Capabilities = { host: Host; typed: boolean; push: boolean; jobs: boolean; inlineAudio: boolean; voiceStream: boolean };
 const capabilities = new Map<string, Promise<Capabilities>>();
 
 /** What a computer can do: NovaCode with typed transcripts and push, or NovaDesk. */
@@ -195,6 +200,8 @@ export function capabilitiesOf(computer: Computer): Promise<Capabilities> {
       typed: (result?.capabilities?.novaconnect ?? 0) >= 2,
       push: !!result?.capabilities?.push,
       jobs: !!result?.capabilities?.jobs,
+      inlineAudio: !!result?.capabilities?.inlineAudio,
+      voiceStream: !!result?.capabilities?.voiceStream,
     }));
     known.catch(() => capabilities.delete(computer.id));
     capabilities.set(computer.id, known);
@@ -280,9 +287,25 @@ export function readImage(p: Computer, id: string): Promise<string> {
 const UPLOAD_PIECE = 150_000;
 
 /** NovaDesk's speech to text: a recording in, its words out (nothing is sent). */
-export async function transcribe(p: Computer, base64: string): Promise<string> {
-  const audio = await upload(p, base64);
-  return (await callTool<{ text: string }>(p, 'transcribe', { audio })).text ?? '';
+export async function transcribe(p: Computer, take: Take): Promise<string> {
+  return (await callTool<{ text: string }>(p, 'transcribe', await audioArgs(p, take))).text ?? '';
+}
+
+/**
+ * A take as call arguments. A live stream is named: the computer already has it,
+ * and asking for its words right after the last piece saves waiting for that
+ * piece's answer (should a piece not arrive, the take is dropped so the call
+ * fails at once instead of waiting it out). A recording goes inline when the
+ * computer takes it that way and it fits one relay frame, which saves a round
+ * trip; otherwise it is uploaded first, as older computers expect.
+ */
+export async function audioArgs(p: Computer, take: Take): Promise<{ voiceStream: string } | { audio: string } | { audioData: string }> {
+  if ('stream' in take) {
+    take.sent.catch(() => callTool(p, 'voice_stream', { id: take.stream, cancel: true }).catch(() => {}));
+    return { voiceStream: take.stream };
+  }
+  const inline = take.base64.length <= UPLOAD_PIECE && (await capabilitiesOf(p).catch(() => null))?.inlineAudio;
+  return inline ? { audioData: take.base64 } : { audio: await upload(p, take.base64) };
 }
 
 /** Sends a photo or voice note in pieces that fit one relay frame; resolves to its upload id. */
@@ -298,7 +321,7 @@ export async function upload(p: Computer, base64: string): Promise<string> {
 }
 
 /** `clientId` names one attempt, so a host can drop a repeat of a message it already took. */
-export type Outgoing = { text: string; images?: string[]; audio?: string; folder?: string; clientId?: string };
+export type Outgoing = { text: string; images?: string[]; audio?: string; audioData?: string; voiceStream?: string; folder?: string; clientId?: string };
 
 /** NovaDesk's answer when a task has no folder and none is open. */
 export const needsFolder = (error: unknown) => error instanceof Error && /No folder is open on NovaDesk/.test(error.message);
