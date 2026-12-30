@@ -367,7 +367,8 @@ export type Plan = {
   cost?: number | null;
 };
 export type Usage = { plans: Plan[]; context?: { title: string; used: number; window: number } };
-export const readUsage = (p: Computer) => callTool<Usage>(p, 'read_usage');
+/** Plan limits are the computer's; the context window is `taskId`'s (the main session when left out). */
+export const readUsage = (p: Computer, taskId?: string) => callTool<Usage>(p, 'read_usage', taskId ? { taskId } : {});
 
 // NovaCode's background tasks: commands sent to the background with Ctrl+B, or started by the agent.
 export type Job = { id: string; command: string; status: string; exitCode: number | null; runtime: number; byAgent?: boolean };

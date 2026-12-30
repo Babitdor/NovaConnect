@@ -139,7 +139,7 @@ export function CodePane({ computers }: { computers: Computer[] }) {
         leading={<IconButton icon="menu" label="Sessions" dot={attention} onPress={() => setDrawer(true)} />}
         actions={
           <>
-            <UsageButton computer={computer} />
+            <UsageButton key={session} computer={computer} session={session} />
             {launch ? <IconButton icon="plus" label="New session" onPress={compose} /> : null}
           </>
         }

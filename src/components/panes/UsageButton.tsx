@@ -12,7 +12,7 @@ import { count, headline, resetsIn } from '../../lib/usage';
 import { usePoll } from '../../lib/usePoll';
 import { Pressable } from '../Press';
 import { Sheet } from '../Sheet';
-import { Strike } from '../ui';
+import { IconButton, Strike } from '../ui';
 import { PaneOn } from './shared';
 
 // A bar or the ring fills on the slow expressive spring: it runs a touch past its mark and settles back.
@@ -91,29 +91,35 @@ function Meter({ label, used, detail }: { label: string; used: number; detail?: 
 }
 
 /**
- * The header's usage ring: how full the context window is (or the fullest plan
- * limit), read from the pane's computer every minute while its tab shows. A tap
- * opens the sheet with every limit, when it resets, and the week's tokens.
+ * The header's usage ring: how full the open session's context window is (or the
+ * fullest plan limit), read from the pane's computer every minute while its tab
+ * shows. A tap opens the sheet with every limit, when it resets, and the week's
+ * tokens. Give each session its own button (`key` it by session), so a switch
+ * reads at once and never shows another session's context.
  */
-export function UsageButton({ computer }: { computer: Computer }) {
+export function UsageButton({ computer, session }: { computer: Computer; session?: string }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const on = useContext(PaneOn);
   const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(false);
   // Kept with the computer it came from, so switching never shows another's numbers.
   const [seen, setSeen] = useState<{ id: string; usage?: Usage; error?: string } | null>(null);
 
   const load = useCallback(async () => {
     const { id } = computer;
+    setReading(true);
     try {
-      setSeen({ id, usage: await readUsage(computer) });
+      setSeen({ id, usage: await readUsage(computer, session) });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const error = /not available/.test(message) ? `Update ${computer.host ?? 'the app'} on ${computer.name} to see usage.` : message;
       // The last reading stays under the error.
       setSeen((last) => ({ id, usage: last?.id === id ? last.usage : undefined, error }));
+    } finally {
+      setReading(false);
     }
-  }, [computer]);
+  }, [computer, session]);
   // Plan limits move slowly, and reading them asks each provider; an open sheet reads at once.
   usePoll(load, 60_000, on);
 
@@ -142,10 +148,23 @@ export function UsageButton({ computer }: { computer: Computer }) {
         <Text style={[styles.number, { color: palette.ink }]}>{percent == null ? '–' : percent}</Text>
       </Pressable>
       <Sheet open={open} onClose={() => setOpen(false)} style={[styles.sheet, { paddingBottom: insets.bottom + 8, backgroundColor: palette.ground, borderColor: palette.line }]}>
-        <Text accessibilityRole="header" style={[type.title, { color: palette.ink }]}>
-          Usage
-        </Text>
-        <Text style={[type.meta, { color: palette.muted }]}>{computer.name}</Text>
+        <View style={styles.line}>
+          <View style={styles.label}>
+            <Text accessibilityRole="header" style={[type.title, { color: palette.ink }]}>
+              Usage
+            </Text>
+            <Text style={[type.meta, { color: palette.muted }]}>{computer.name}</Text>
+          </View>
+          <IconButton
+            icon="refresh-cw"
+            label={reading ? 'Reading usage' : 'Refresh usage'}
+            disabled={reading}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              load().catch(() => {});
+            }}
+          />
+        </View>
         <ScrollView contentContainerStyle={styles.content}>
           {error ? <Text style={[type.small, { color: palette.proof }]}>{error}</Text> : null}
           {!usage && !error ? <Text style={[type.small, { color: palette.muted }]}>Reading usage…</Text> : null}

@@ -121,9 +121,10 @@ Two tabs in the header, one per kind of computer:
     them, and any file can be shared.
 
 **Usage.** A ring at the top right of the NovaCode and NovaDesk headers shows how full the
-context window is (or the fullest plan limit). Tap it for every plan: the 5-hour and weekly
-limits with when they reset, and the last week's tokens and cost. It needs a NovaCode or
-NovaDesk that reads usage; an older one says to update.
+open session's context window is (or the fullest plan limit). Tap it for every plan: the
+5-hour and weekly limits with when they reset, and the last week's tokens and cost; the
+refresh button reads them again. It needs a NovaCode or NovaDesk that reads usage; an older
+one says to update. Each session's own context needs NovaCode 1.2.166.
 
 **Everywhere.**
 

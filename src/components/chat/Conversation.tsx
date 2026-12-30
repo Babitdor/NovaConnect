@@ -48,6 +48,12 @@ const CODE_SHORTCUTS = ['/goal', '/btw', '/redirect', '/compact', '/model'];
 const DESK_SHORTCUTS = ['/new', '/compress'];
 const JUMP_AFTER = 320; // px from the end before "Latest" appears
 
+/** How far, in px, the list is from its end. */
+function distanceOf(event: NativeSyntheticEvent<NativeScrollEvent>) {
+  const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+  return contentSize.height - contentOffset.y - layoutMeasurement.height;
+}
+
 /** One task's conversation: the live transcript, pending approvals and the composer. */
 export function Conversation({
   computer,
@@ -105,13 +111,13 @@ export function Conversation({
   // NovaCode sends image items itself; for a NovaDesk task the phone adds them.
   const rows = useMemo(() => rowsOf(host === 'desk' ? withImageReads(withTodos(shown), `desk:${taskId}`) : shown), [shown, host, taskId]);
 
-  // Follow new messages unless the reader scrolled up. Content that shrinks (a
-  // card folding) or a list that changes height (an approval card) never counts
-  // as scrolling away.
+  // Follow new messages unless the reader scrolled up. Only the reader's own touch
+  // decides that: a programmatic scroll, or a row above changing height, never
+  // does. While a finger is down nothing scrolls under it.
   const list = useRef<FlatList<Row>>(null);
   const follow = useRef(true);
-  const lastY = useRef(0);
-  const lastHeight = useRef(0);
+  const touching = useRef(false);
+  const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumping = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   // History jumps to the end; only rows that arrive after opening glide there.
@@ -129,23 +135,41 @@ export function Conversation({
   useEffect(
     () => () => {
       if (pending.current) clearTimeout(pending.current);
+      if (settling.current) clearTimeout(settling.current);
     },
     [],
   );
   useEffect(() => toEnd(), [keyboard, toEnd]);
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const y = contentOffset.y;
-    const distance = contentSize.height - y - layoutMeasurement.height;
-    if (distance < 80) follow.current = true;
-    else if (y < lastY.current - 4 && contentSize.height >= lastHeight.current) follow.current = false;
-    lastY.current = y;
-    lastHeight.current = contentSize.height;
+  const showJump = (distance: number) => {
     const away = distance > JUMP_AFTER && !follow.current;
     if (away !== jumping.current) {
       jumping.current = away;
       setJump(away);
     }
+  };
+  // Where the reader let go (or a fling stopped) decides: near the end follows again.
+  const settle = (distance: number) => {
+    touching.current = false;
+    follow.current = distance < 80;
+    showJump(distance);
+    toEnd();
+  };
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => showJump(distanceOf(event));
+  const onScrollBeginDrag = () => {
+    if (settling.current) clearTimeout(settling.current);
+    touching.current = true;
+    follow.current = false;
+  };
+  // A fling reports its start just after the finger lifts; without one, settle here.
+  const onScrollEndDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const distance = distanceOf(event);
+    settling.current = setTimeout(() => settle(distance), 80);
+  };
+  const onMomentumScrollBegin = () => {
+    if (settling.current) clearTimeout(settling.current);
+  };
+  const onMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (touching.current) settle(distanceOf(event));
   };
   const jumpToLatest = () => {
     Haptics.selectionAsync().catch(() => {});
@@ -273,6 +297,12 @@ export function Conversation({
           renderItem={renderRow}
           contentContainerStyle={styles.log}
           onScroll={onScroll}
+          onScrollBeginDrag={onScrollBeginDrag}
+          onScrollEndDrag={onScrollEndDrag}
+          onMomentumScrollBegin={onMomentumScrollBegin}
+          onMomentumScrollEnd={onMomentumScrollEnd}
+          // The row being read stays put when rows above it are measured or change height.
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           scrollEventThrottle={100}
           onContentSizeChange={toEnd}
           onLayout={toEnd}
